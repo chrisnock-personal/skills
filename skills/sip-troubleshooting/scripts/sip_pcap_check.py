@@ -115,16 +115,24 @@ def ip_packet(linktype, fr):
 def dup_key(pkt):
     """The IP packet with its IPv4 header checksum and UDP checksum zeroed. With checksum
     offload, tcpdump -i any on loopback sees the outgoing copy before the checksum is filled
-    in and the incoming copy after, so the two copies differ only there."""
+    in and the incoming copy after, so the two copies differ only there. Link-layer padding
+    after the IP packet (short Ethernet frames) is cut off first."""
     b = bytearray(pkt)
     ver = b[0] >> 4 if b else 0
     if ver == 4 and len(b) >= 20:
+        total = int.from_bytes(b[2:4], "big")
+        if 20 <= total < len(b):
+            del b[total:]
         b[10:12] = b"\0\0"
         ihl = (b[0] & 15) * 4
         if b[9] == 17 and len(b) >= ihl + 8:
             b[ihl + 6:ihl + 8] = b"\0\0"
-    elif ver == 6 and len(b) >= 48 and b[6] == 17:
-        b[46:48] = b"\0\0"
+    elif ver == 6 and len(b) >= 40:
+        total = 40 + int.from_bytes(b[4:6], "big")
+        if 40 < total < len(b):
+            del b[total:]
+        if b[6] == 17 and len(b) >= 48:
+            b[46:48] = b"\0\0"
     return bytes(b)
 
 

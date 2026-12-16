@@ -247,6 +247,15 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(res["duplicates"], len(pk))
         self.assertEqual([s["packets"] for s in res["calls"][0]["streams"]], [50, 50])
 
+    def test_copies_differing_only_in_link_padding_are_dropped(self):
+        # One copy of each frame carries 4 bytes of Ethernet padding after the IP packet.
+        pk = call()
+        doubled = sorted(pk + [(t + 0.000157, fr + b"\0\0\0\0") for t, fr in pk], key=lambda p: p[0])
+        code, out, res = self.run_on(doubled)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(res["duplicates"], len(pk))
+        self.assertEqual([s["packets"] for s in res["calls"][0]["streams"]], [50, 50])
+
     def test_silent_callee_on_one_host_is_named(self):
         # Caller and callee both on 127.0.0.1; the callee answers but sends no audio.
         lo, cid = "127.0.0.1", "lo-1"
