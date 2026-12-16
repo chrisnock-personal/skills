@@ -128,6 +128,30 @@ class SearchTests(unittest.TestCase):
         res = mp.search(lambda size: ("silent", None), 1472)
         self.assertFalse(res["reachable"])
 
+    def test_mid_probe_error_aborts_and_marks_unreachable(self):
+        def probe(size):
+            if size == 0:
+                return "ok", None
+            return "error", "Network is unreachable"
+        res = mp.search(probe, 1472)
+        self.assertFalse(res["reachable"])
+        self.assertTrue(res["error"])
+        self.assertIn("Network is unreachable", res["reason"])
+        findings = mp.build_findings(res, {"findings": [], "default_route": "eth0",
+                                           "underlay_mtu": 1500, "interfaces": {}})
+        self.assertTrue(any(lvl == mp.PROBLEM and "probe failed" in t for lvl, t in findings))
+
+    def test_mid_binary_search_error_aborts(self):
+        def probe(size):
+            if size == 1472:
+                return "silent", None
+            if size == 0:
+                return "ok", None
+            return "error", "Operation not permitted"
+        res = mp.search(probe, 1472)
+        self.assertFalse(res["reachable"])
+        self.assertTrue(res["error"])
+
 
 class FindingsTests(unittest.TestCase):
     def local(self, **kw):
@@ -168,6 +192,14 @@ class LocalChecksTests(unittest.TestCase):
             probs = [t for lvl, t in local["findings"] if lvl == mp.PROBLEM]
             self.assertTrue(any("wg0 MTU 1500" in t and "60 bytes" in t for t in probs), probs)
 
+    def test_wireguard_as_default_route_still_checks_against_underlay(self):
+        with tempfile.TemporaryDirectory() as root:
+            sys_net, route = make_sys(root, {"lo": 65536, "eth0": 1500, "wg0": 1500}, default_iface="wg0")
+            local = mp.local_checks(sys_net, route)
+            self.assertEqual(local["default_route"], "wg0")
+            probs = [t for lvl, t in local["findings"] if lvl == mp.PROBLEM]
+            self.assertTrue(any("wg0 MTU 1500" in t and "eth0 MTU 1500" in t and "60 bytes" in t for t in probs), probs)
+
     def test_vxlan_at_its_limit_is_fine(self):
         with tempfile.TemporaryDirectory() as root:
             sys_net, route = make_sys(root, {"eth0": 1500, "vxlan10": 1450}, default_iface="eth0")
@@ -198,6 +230,11 @@ class ArgumentTests(unittest.TestCase):
     def test_max_mtu_out_of_range_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             mp.parse_args(["198.51.100.7", "--max-mtu", "100"])
+
+    def test_ipv6_literal_target_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+            mp.parse_args(["2001:db8::1"])
+        self.assertEqual(cm.exception.code, 2)
 
     def test_missing_ping_exits_3(self):
         saved = os.environ.get("PATH")

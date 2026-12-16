@@ -20,7 +20,7 @@ import sys
 IP_ICMP_HEADERS = 28          # 20-byte IPv4 header + 8-byte ICMP header
 TCP_IP_HEADERS = 40           # 20-byte IPv4 header + 20-byte TCP header, no options
 MIN_MTU, MAX_MTU = 576, 9000
-TARGET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-:]{0,252}$")
+TARGET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-]{0,252}$")
 # Typical overhead added by encapsulation over an IPv4 underlay (bytes).
 OVERHEAD = {"wg": 60, "vxlan": 50, "gre": 24, "ipip": 20, "sit": 20}
 OVERLAY_PREFIXES = ("wg", "vxlan", "gre", "ipip", "sit", "ip6tnl", "tun", "tap", "flannel",
@@ -31,7 +31,7 @@ PROBLEM, NOTE = "PROBLEM", "note"
 # ---------- one probe
 def run_ping(target, payload, timeout):
     """Send one echo request with DF set. Return (exit code, combined output)."""
-    cmd = ["ping", "-n", "-M", "do", "-c", "1", "-W", str(timeout), "-s", str(payload), target]
+    cmd = ["ping", "-4", "-n", "-M", "do", "-c", "1", "-W", str(timeout), "-s", str(payload), target]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           universal_newlines=True, timeout=timeout + 10)
     return proc.returncode, proc.stdout
@@ -67,7 +67,8 @@ def search(probe, max_payload):
     """
     first = probe(0)
     if first[0] != "ok":
-        return {"reachable": False, "reason": first[0]}
+        return {"reachable": False, "error": first[0] == "error",
+                "reason": first[1] or first[0] if first[0] == "error" else first[0]}
     seen = {"icmp_mtu": None, "local_refusal": False}
 
     def check(size):
@@ -80,6 +81,8 @@ def search(probe, max_payload):
 
     lo, hi = 0, max_payload
     top = check(hi)
+    if top[0] == "error":
+        return {"reachable": False, "error": True, "reason": top[1] or "ping failed"}
     if top[0] == "ok":
         return {"reachable": True, "largest_ok": hi, "first_fail": None, "fail_kind": None,
                 "fail_mtu": None, "icmp_mtu": None, "local_refusal": False}
@@ -87,6 +90,8 @@ def search(probe, max_payload):
     while hi - lo > 1:
         mid = (lo + hi) // 2
         kind, mtu = check(mid)
+        if kind == "error":
+            return {"reachable": False, "error": True, "reason": mtu or "ping failed"}
         if kind == "ok":
             lo = mid
         else:
@@ -130,21 +135,32 @@ def bridge_members(sys_net, name):
         return []
 
 
+def _phys_underlay(mtus, default_iface):
+    """Return (iface, mtu) for the underlying non-overlay interface."""
+    if default_iface and not default_iface.startswith(OVERLAY_PREFIXES):
+        return default_iface, mtus.get(default_iface)
+    candidates = [(n, m) for n, m in mtus.items() if n != "lo" and not n.startswith(OVERLAY_PREFIXES)]
+    if not candidates:
+        return None, None
+    return max(candidates, key=lambda item: item[1])
+
+
 def local_checks(sys_net, proc_route):
     mtus = interface_mtus(sys_net)
     underlay = default_route_iface(proc_route)
     findings = []
     base = mtus.get(underlay) if underlay else None
+    phys_iface, phys_mtu = _phys_underlay(mtus, underlay)
     for name, mtu in mtus.items():
-        if name.startswith(OVERLAY_PREFIXES) and base and name != underlay:
+        if name.startswith(OVERLAY_PREFIXES) and phys_mtu and name != phys_iface:
             over = next((v for k, v in OVERHEAD.items() if name.startswith(k)), None)
             if over is None:
                 findings.append((NOTE, "%s MTU %d: encapsulation overhead unknown; check the tunnel's own "
-                                 "MTU setting against %s (MTU %d)" % (name, mtu, underlay, base)))
-            elif mtu > base - over:
+                                 "MTU setting against %s (MTU %d)" % (name, mtu, phys_iface, phys_mtu)))
+            elif mtu > phys_mtu - over:
                 findings.append((PROBLEM, "%s MTU %d is above %s MTU %d minus %d bytes of overhead "
-                                 "(%d): packets get dropped or fragmented" % (name, mtu, underlay,
-                                                                             base, over, base - over)))
+                                 "(%d): packets get dropped or fragmented" % (name, mtu, phys_iface,
+                                                                             phys_mtu, over, phys_mtu - over)))
         for member in bridge_members(sys_net, name):
             mm = mtus.get(member)
             if mm is not None and mm != mtu:
@@ -162,9 +178,13 @@ def path_mtu(largest_ok):
 def build_findings(result, local):
     out = list(local["findings"])
     if not result["reachable"]:
-        out.append((PROBLEM, "the target did not answer even a tiny ICMP echo (%s): the probe cannot "
-                    "measure the path; try a target that answers ping, or check the ICMP filter" %
-                    result.get("reason", "no reply")))
+        if result.get("error"):
+            out.append((PROBLEM, "the probe failed (%s): cannot measure the path" %
+                        result.get("reason", "ping error")))
+        else:
+            out.append((PROBLEM, "the target did not answer even a tiny ICMP echo (%s): the probe cannot "
+                        "measure the path; try a target that answers ping, or check the ICMP filter" %
+                        result.get("reason", "no reply")))
         return out
     if result["first_fail"] is None:
         out.append((NOTE, "packets up to the largest size tried (%d bytes, MTU %d) all got through; "
