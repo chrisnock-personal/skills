@@ -5,6 +5,7 @@ Skills for AI agents (Claude Code, Codex, Cursor and others that read the open [
 | Skill | What it does |
 |---|---|
 | [sip-troubleshooting](skills/sip-troubleshooting/SKILL.md) | Diagnose failing or bad-sounding SIP/VoIP calls, and check a packet capture for NAT, one-way audio, codec, ACK, loss and jitter problems |
+| [keypad-tone-troubleshooting](skills/keypad-tone-troubleshooting/SKILL.md) | Find lost, ignored or doubled keypad presses (DTMF) on SIP calls: RFC 4733 vs SIP INFO vs in-band, payload type mismatches between legs, truncated or duplicated key events |
 | [clean-squash-merge](skills/clean-squash-merge/SKILL.md) | Squash-merge a GitHub PR safely, retarget stacked PRs, and keep AI/bot credit lines out of the commit message |
 
 Skills that drive one of my tools live in that tool's repo, next to the code they describe:
