@@ -508,10 +508,17 @@ def check_media(c, streams, used, add):
             # (loopback, or caller and callee on the same box) both sides share the address.
             to_other = {id(s) for s in toward[other]}
             if not any(s["src_ip"] in sides[other][0] and id(s) not in to_other for s in streams):
-                add("problem", "One-way audio: the %s sent no RTP at all in this capture, so the %s "
-                    "hears silence. Either its audio is blocked before the capture point, or it is "
-                    "not sending (muted, or a system that only listens, such as an IVR waiting for "
-                    "digits; then this is expected)." % (other, side))
+                # Streams no call has claimed so far: media may leave from another address.
+                loose = ["%s -> %s" % (s["src"], s["dst"]) for s in streams if id(s) not in used]
+                extra = (" RTP not matched to this call: %s%s." % (
+                    ", ".join(loose[:3]), " and %d more" % (len(loose) - 3) if len(loose) > 3 else "")
+                    if loose else "")
+                add("problem", "One-way audio: the %s sent no RTP from its SDP or SIP address (%s) "
+                    "in this capture, so the %s hears silence. Either its audio is blocked before "
+                    "the capture point, it leaves from another address (such as a separate media "
+                    "server), or it is not sending (muted, or a system that only listens, such as "
+                    "an IVR waiting for digits; then this is expected).%s"
+                    % (other, ", ".join(sorted(sides[other][0])), side, extra))
             else:
                 add("problem", "One-way audio: RTP reaches the %s but none goes to the %s's "
                     "address %s. Check NAT/SDP addresses, firewall rules for that direction, "

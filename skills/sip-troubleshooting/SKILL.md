@@ -63,7 +63,7 @@ For each call it prints the message ladder, the result (answered, failed with a 
 What it flags:
 
 - **PROBLEM** private media address in SDP while SIP came from a public address, and no audio reaches that side (classic NAT fault). If the far end sends RTP back to where the phone's RTP comes from (symmetric RTP, "latching"), audio works and this is only a note.
-- **PROBLEM** one-way audio (RTP toward one side only) or no RTP at all on an answered call
+- **PROBLEM** one-way audio (RTP toward one side only) or no RTP at all on an answered call. When one side sent nothing from its SDP or SIP address, it says so and lists RTP in the capture that no call claimed, since media may leave from another address (a separate media server).
 - **PROBLEM** RTP payload type not offered in the SDP (codec mismatch), or SRTP on one side only
 - **PROBLEM** failed call, with its likely cause
 - **PROBLEM** INVITE retransmitted with no reply, or 200 OK repeated on one hop with no ACK

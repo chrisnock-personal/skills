@@ -154,7 +154,18 @@ class CheckerTests(unittest.TestCase):
     def test_silent_side_is_named(self):
         code, out, res = self.run_on(call(to_caller=False))
         self.assertEqual(code, 1)
-        self.assertIn("the callee sent no RTP at all", " ".join(self.problems(res)))
+        text = " ".join(self.problems(res))
+        self.assertIn("the callee sent no RTP from its SDP or SIP address (192.168.1.20)", text)
+        self.assertNotIn("not matched to this call", text)
+
+    def test_media_from_another_address_is_listed(self):
+        # A separate media server sends the callee's audio, to a port the caller never offered.
+        stray = rtp(2.1, "192.168.1.99", 10000, PHONE, 4002, ssrc=3)
+        code, out, res = self.run_on(call(to_caller=False, extra=stray))
+        self.assertEqual(code, 1, out)
+        text = " ".join(self.problems(res))
+        self.assertIn("leaves from another address", text)
+        self.assertIn("not matched to this call: 192.168.1.99:10000 -> 192.168.1.10:4002", text)
 
     def test_failed_call_gets_a_hint(self):
         code, out, res = self.run_on(call(final="404 Not Found"))
@@ -247,7 +258,7 @@ class CheckerTests(unittest.TestCase):
         pk.append((4.01, frame(lo, 5060, lo, 5070, sip("SIP/2.0 200 OK", cid, "2 BYE", tags=("b", "a")))))
         code, out, res = self.run_on(pk)
         self.assertEqual(code, 1, out)
-        self.assertIn("the callee sent no RTP at all", " ".join(self.problems(res)))
+        self.assertIn("the callee sent no RTP from its SDP or SIP address", " ".join(self.problems(res)))
 
     def test_proxy_capture_sees_each_hop_once(self):
         proxy = "192.168.1.30"
