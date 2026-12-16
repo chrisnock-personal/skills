@@ -40,8 +40,9 @@ def expand_matrix(m, missing):
     combos = [dict(zip(keys, vals)) for vals in itertools.product(*(base[k] for k in keys))] if keys else []
     for ex in m.get("exclude") or []:
         combos = [c for c in combos if not all(str(c.get(k)) == str(v) for k, v in ex.items())]
+    orig = list(combos)  # as on GitHub, include extends only the original combinations
     for inc in m.get("include") or []:
-        hits = [c for c in combos if all(str(c[k]) == str(v) for k, v in inc.items() if k in base)]
+        hits = [c for c in orig if all(str(c.get(k)) == str(v) for k, v in inc.items() if k in base)]
         for c in hits:
             c.update({k: v for k, v in inc.items() if k not in base})
         if not hits:
@@ -396,6 +397,19 @@ def find_workflow(repo, given):
 
 
 def main(argv=None):
+    try:
+        return _main(argv)
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            print(e.code, file=sys.stderr)
+            return 3
+        raise
+    except Exception as e:  # a crash must never read as FAIL (exit 1)
+        print("error: local_ci crashed: %r" % e, file=sys.stderr)
+        return 3
+
+
+def _main(argv=None):
     ap = argparse.ArgumentParser(description="Run a GitHub Actions workflow's container jobs locally.")
     ap.add_argument("command", choices=["plan", "run"])
     ap.add_argument("--repo", default=".")
@@ -426,8 +440,10 @@ def main(argv=None):
     known = {"github.event_name": a.event, "runner.os": "Linux"}
     br = subprocess.run(["git", "-C", repo, "branch", "--show-current"], capture_output=True, text=True).stdout.strip() \
         if shutil.which("git") else ""
-    if br:
+    if br and a.event == "push":  # on pull_request, github.ref is the PR merge ref: unknown here
         known.update({"github.ref_name": br, "github.ref": "refs/heads/" + br})
+    elif br and a.event == "pull_request":
+        known["github.head_ref"] = br
     plans = plan_workflow(wf, a.job, images, known)
     relpath = os.path.relpath(os.path.abspath(os.path.join(repo, wfpath)), repo)
     if a.command == "plan":

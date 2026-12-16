@@ -45,7 +45,7 @@ Run the jobs from `.github/workflows/*.yml` on this machine, in the same contain
 
    Useful options:
 
-   - `--event push` (default `pull_request`) decides conditions such as `if: github.event_name != 'schedule'`.
+   - `--event push` (default `pull_request`) decides conditions such as `if: github.event_name != 'schedule'`. With `push`, `github.ref` comes from your local branch; with `pull_request` it is GitHub's merge ref, so conditions on it are reported, not guessed.
    - `--non-root` runs jobs without `container:` as user 1001 with a home folder, like GitHub's runner. Use it when tests behave differently as root (for example tests that expect to need `sudo`). If the image has `sudo`, the user gets passwordless sudo as on GitHub; if not, the summary says "no sudo in image".
    - `--workspace ro` mounts the repo read-only instead of copying it; `rw` mounts it writable (only when you want build output kept).
 
@@ -76,7 +76,7 @@ Run the jobs from `.github/workflows/*.yml` on this machine, in the same contain
 | `container:` (string or `image:`) | Used as the job image |
 | `needs:` | Jobs run in dependency order; dependants of a failed job are NOT RUN |
 | `if: success() / always() / failure()`, `continue-on-error` | Honoured |
-| `if:` with `==`, `!=`, `!`, `&&`, `\|\|`, quoted text, `github.event_name`, `github.ref_name`, `runner.os`, `matrix.*`, `env.*` | Evaluated (comparisons ignore case, as on GitHub) |
+| `if:` with `==`, `!=`, `!`, `&&`, `\|\|`, quoted text, `github.event_name`, `github.ref` / `github.ref_name` (with `--event push`, from the local branch), `github.head_ref` (pull_request), `runner.os`, `matrix.*`, `env.*` | Evaluated (comparisons ignore case, as on GitHub) |
 | `actions/checkout` | Not needed: the workspace is the repo |
 | `actions/setup-python / node / go` | Replaced by the matching image |
 | `actions/cache`, `actions/upload-artifact` | Skipped (no effect on the result) |

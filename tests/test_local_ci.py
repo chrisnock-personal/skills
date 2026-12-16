@@ -7,6 +7,7 @@ import io
 import os
 import stat
 import sys
+import subprocess
 import tempfile
 import unittest
 
@@ -112,6 +113,13 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(combos, [{"os": "a", "py": "1", "extra": "x"}, {"os": "a", "py": "2"},
                                   {"os": "b", "py": "1", "extra": "x"}, {"os": "c", "py": "9"}])
         self.assertEqual(missing, [])
+
+    def test_include_only_extends_original_combinations(self):
+        m = {"os": ["a"], "include": [{"extra": 1}, {"os": "b", "x": 2}, {"os": "b", "y": 3}]}
+        got = local_ci.expand_matrix(m, [])
+        self.assertEqual(got, [{"os": "a", "extra": 1}, {"os": "b", "x": 2}, {"os": "b", "y": 3}])
+        got = local_ci.expand_matrix({"include": [{"x": 1}, {"y": 2}]}, [])
+        self.assertEqual(got, [{"x": 1}, {"y": 2}])
 
     def test_expression_matrix_is_reported(self):
         missing = []
@@ -295,6 +303,25 @@ class RunTests(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("could not start docker.io/library/nope: Error: image not known", summ)
         self.assertIn("rm local-ci-", log)
+
+    def test_ref_only_known_for_push(self):
+        subprocess.run(["git", "init", "-q", "-b", "main", self.repo], check=True)
+        wf = ("jobs:\n  a:\n    runs-on: x\n    container: alpine\n    steps:\n"
+              "      - run: echo not-main\n        if: github.ref != 'refs/heads/main'\n")
+        rc, log, summ = self.run_wf(wf)
+        self.assertEqual(rc, 2)  # pull_request: the merge ref is unknown, so the step is reported
+        self.assertNotIn("not-main", log)
+        self.assertIn("INCOMPLETE", summ)
+        write(self.log, "")
+        rc, log, _ = self.run_wf(wf, "--event", "push")
+        self.assertEqual(rc, 0)  # push on main: decided locally, the step is skipped
+        self.assertNotIn("not-main", log)
+
+    def test_no_workflow_and_crashes_exit_3(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(local_ci.main(["plan", "--repo", self.repo]), 3)
+            write(os.path.join(self.repo, ".github", "workflows", "ci.yml"), "jobs:\n  a: [1]\n")
+            self.assertEqual(local_ci.main(["plan", "--repo", self.repo]), 3)
 
     def test_bad_workflow_is_an_error(self):
         write(os.path.join(self.repo, ".github", "workflows", "ci.yml"), "a: &x 1\n")
