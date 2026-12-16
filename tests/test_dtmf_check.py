@@ -257,6 +257,14 @@ class CaptureTests(unittest.TestCase):
         data = json.loads(out.getvalue())
         self.assertEqual(data["calls"][0]["call_id"], CALL)
 
+    def test_unnegotiated_telephone_event_pt_is_a_problem(self):
+        recs = good_invite_and_answer(te_answer=None, offer_te=None)
+        recs.append((1.0, eth_udp(A_MEDIA, B_MEDIA, rtp_event(96, 1, 16000, "9", end=True))))
+        res = run_check(recs)
+        self.assertEqual([k["digit"] for k in res["calls"][0]["key_presses"]], ["9"])
+        probs = problems(res)
+        self.assertTrue(any("PT 96" in t and "declared no telephone-event" in t for t in probs), probs)
+
     def test_clean_capture_exits_0(self):
         recs = good_invite_and_answer()
         recs.append((1.0, eth_udp(A_MEDIA, B_MEDIA, rtp_event(101, 1, 16000, "5", end=True))))
@@ -265,6 +273,39 @@ class CaptureTests(unittest.TestCase):
         write_pcap(path, recs)
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(chk.main([path]), 0)
+
+
+    def test_big_endian_pcapng_reads_the_same(self):
+        recs = good_invite_and_answer()
+        recs.append((1.0, eth_udp(A_MEDIA, B_MEDIA, rtp_event(101, 1, 16000, "5", end=True))))
+        d = tempfile.mkdtemp()
+        le_path = os.path.join(d, "le.pcapng")
+        be_path = os.path.join(d, "be.pcapng")
+        _write_pcapng(le_path, recs, endian="<")
+        _write_pcapng(be_path, recs, endian=">")
+        le_res = chk.analyse(le_path)
+        be_res = chk.analyse(be_path)
+        self.assertEqual(be_res["sip_messages"], le_res["sip_messages"])
+        self.assertEqual(len(be_res["calls"]), 1)
+        self.assertEqual([k["digit"] for k in be_res["calls"][0]["key_presses"]], ["5"])
+
+
+def _ng_block(e, btype, body):
+    blen = 12 + len(body)
+    return struct.pack(e + "II", btype, blen) + body + struct.pack(e + "I", blen)
+
+
+def _write_pcapng(path, records, endian="<", linktype=1):
+    shb = _ng_block(endian, 0x0A0D0D0A, struct.pack(endian + "IHHq", 0x1A2B3C4D, 1, 0, -1))
+    idb = _ng_block(endian, 0x00000001, struct.pack(endian + "HHI", linktype, 0, 65535))
+    blocks = [shb, idb]
+    for ts, frame in records:
+        usec = int(round(ts * 1e6))
+        pad = b"\x00" * (-len(frame) % 4)
+        body = struct.pack(endian + "IIIII", 0, usec >> 32, usec & 0xFFFFFFFF, len(frame), len(frame)) + frame + pad
+        blocks.append(_ng_block(endian, 0x00000006, body))
+    with open(path, "wb") as fh:
+        fh.write(b"".join(blocks))
 
 
 def _sll(frame):

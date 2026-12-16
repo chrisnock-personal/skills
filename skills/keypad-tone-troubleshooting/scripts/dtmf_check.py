@@ -59,10 +59,12 @@ def _pcap(data):
 def _pcapng(data):
     out, ifaces, e, off = [], [], "<", 0
     while off + 12 <= len(data):
-        btype = struct.unpack("<I", data[off:off + 4])[0]
-        if btype == 0x0A0D0D0A:  # section header: sets byte order, resets interfaces
+        if data[off:off + 4] == b"\x0a\x0d\x0d\x0a":  # section header: sets byte order, resets interfaces
+            btype = 0x0A0D0D0A
             e = "<" if data[off + 8:off + 12] == b"\x4d\x3c\x2b\x1a" else ">"
             ifaces = []
+        else:
+            btype = struct.unpack(e + "I", data[off:off + 4])[0]
         blen = struct.unpack(e + "I", data[off + 4:off + 8])[0]
         if blen < 12 or off + blen > len(data):
             raise ValueError("capture is truncated")
@@ -254,7 +256,9 @@ def analyse(path):
         if payload[0] & 0x10 and len(payload) >= off + 4:
             off += 4 + 4 * struct.unpack(">H", payload[off + 2:off + 4])[0]
         pt = payload[1] & 0x7F
-        if pt not in calls[cid]["te_all"] or len(payload) < off + 4:
+        in_sdp = pt in calls[cid]["te_all"]
+        is_unneg_te = (96 <= pt <= 127 and len(payload) == off + 4 and payload[off] < 16)
+        if not (in_sdp and len(payload) >= off + 4) and not is_unneg_te:
             continue
         seq, rtp_ts, ssrc = struct.unpack(">HII", payload[2:12])
         ev, flags = payload[off], payload[off + 1]
