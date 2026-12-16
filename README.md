@@ -1,3 +1,43 @@
 # Agent skills
 
-Skills for AI agents in the open Agent Skills (`SKILL.md`) format. MIT licensed.
+Skills for AI agents (Claude Code, Codex, Cursor and others that read the open [Agent Skills](https://agentskills.io) `SKILL.md` format). Each skill is a folder with a `SKILL.md` and, where useful, a small script that needs nothing beyond Python's standard library or bash.
+
+| Skill | What it does |
+|---|---|
+| [sip-troubleshooting](skills/sip-troubleshooting/SKILL.md) | Diagnose failing or bad-sounding SIP/VoIP calls, and check a packet capture for NAT, one-way audio, codec, ACK, loss and jitter problems |
+| [clean-squash-merge](skills/clean-squash-merge/SKILL.md) | Squash-merge a GitHub PR safely, retarget stacked PRs, and keep AI/bot credit lines out of the commit message |
+
+Skills that drive one of my tools live in that tool's repo, next to the code they describe:
+
+- [skyfarer](https://github.com/chrisnock-personal/skyfarer): `cloud-status-check` (public cloud status feeds by region) and `skyfarer`
+- [wanshape](https://github.com/chrisnock-personal/wanshape): `network-impairment-testing` (add latency, loss and jitter to test apps under bad networks)
+
+## Install
+
+Copy a skill folder into your agent's skills folder. For Claude Code:
+
+```bash
+git clone https://github.com/chrisnock-personal/skills.git
+cp -r skills/skills/sip-troubleshooting ~/.claude/skills/
+```
+
+The agent loads the skill when a task matches its description.
+
+## Layout
+
+```text
+skills/<name>/SKILL.md       instructions and frontmatter (name, description, license, compatibility)
+skills/<name>/scripts/       helper scripts the skill runs
+tests/                       offline tests for the scripts
+```
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+shellcheck skills/*/scripts/*.sh
+```
+
+## License
+
+MIT
