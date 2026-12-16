@@ -151,6 +151,11 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("private media address 192.168.0.20", " ".join(self.problems(res)))
 
+    def test_silent_side_is_named(self):
+        code, out, res = self.run_on(call(to_caller=False))
+        self.assertEqual(code, 1)
+        self.assertIn("the callee sent no RTP at all", " ".join(self.problems(res)))
+
     def test_failed_call_gets_a_hint(self):
         code, out, res = self.run_on(call(final="404 Not Found"))
         self.assertEqual(code, 1)

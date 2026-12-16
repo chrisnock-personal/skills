@@ -485,11 +485,18 @@ def check_media(c, streams, used, add):
             "(firewall blocking RTP ports, wrong SDP address).")
     elif not held:
         for side, other in (("caller", "callee"), ("callee", "caller")):
-            if not toward[side]:
+            if toward[side]:
+                continue
+            addr = "%s:%s" % (c["sdp"][side]["ip"], c["sdp"][side]["port"])
+            if not any(s["src_ip"] in sides[other][0] for s in streams):
+                add("problem", "One-way audio: the %s sent no RTP at all in this capture, so the %s "
+                    "hears silence. Either its audio is blocked before the capture point, or it is "
+                    "not sending (muted, or a system that only listens, such as an IVR waiting for "
+                    "digits; then this is expected)." % (other, side))
+            else:
                 add("problem", "One-way audio: RTP reaches the %s but none goes to the %s's "
-                    "address %s:%s. Check NAT/SDP addresses, firewall rules for that direction, "
-                    "and where the SBC/PBX anchors media." % (other, side, c["sdp"][side]["ip"],
-                                                               c["sdp"][side]["port"]))
+                    "address %s. Check NAT/SDP addresses, firewall rules for that direction, "
+                    "and where the SBC/PBX anchors media." % (other, side, addr))
     for s in c["streams"]:
         if s["loss_pct"] >= LOSS_PCT:
             add("problem", "Packet loss %.1f%% on %s -> %s (1-2%% is already audible)."
