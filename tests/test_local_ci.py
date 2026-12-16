@@ -7,7 +7,6 @@ import io
 import os
 import stat
 import sys
-import subprocess
 import tempfile
 import unittest
 
@@ -305,7 +304,9 @@ class RunTests(unittest.TestCase):
         self.assertIn("rm local-ci-", log)
 
     def test_ref_only_known_for_push(self):
-        subprocess.run(["git", "init", "-q", "-b", "main", self.repo], check=True)
+        real = local_ci.local_branch
+        local_ci.local_branch = lambda repo: "main"  # no git needed (slim images have none)
+        self.addCleanup(setattr, local_ci, "local_branch", real)
         wf = ("jobs:\n  a:\n    runs-on: x\n    container: alpine\n    steps:\n"
               "      - run: echo not-main\n        if: github.ref != 'refs/heads/main'\n")
         rc, log, summ = self.run_wf(wf)

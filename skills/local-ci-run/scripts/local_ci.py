@@ -386,6 +386,12 @@ def summary(plans, wfname, wfpath, info, engine_ver, mode):
     return "\n".join(lines) + "\n", overall
 
 
+def local_branch(repo):
+    if not shutil.which("git"):
+        return ""
+    return subprocess.run(["git", "-C", repo, "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
+
+
 def find_workflow(repo, given):
     if given:
         return given
@@ -438,8 +444,7 @@ def _main(argv=None):
         return 3
     images = dict(i.split("=", 1) if "=" in i else ("", i) for i in a.image)
     known = {"github.event_name": a.event, "runner.os": "Linux"}
-    br = subprocess.run(["git", "-C", repo, "branch", "--show-current"], capture_output=True, text=True).stdout.strip() \
-        if shutil.which("git") else ""
+    br = local_branch(repo)
     if br and a.event == "push":  # on pull_request, github.ref is the PR merge ref: unknown here
         known.update({"github.ref_name": br, "github.ref": "refs/heads/" + br})
     elif br and a.event == "pull_request":
