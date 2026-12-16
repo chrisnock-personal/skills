@@ -24,9 +24,11 @@ def frame(src, sport, dst, dport, payload, dscp=0, flags=0):
     return b"\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\x08\x00" + ip + udp
 
 
-def sip(first, call_id, cseq, sdp=None, frm="<sip:100@example.test>", to="<sip:200@example.test>"):
+def sip(first, call_id, cseq, sdp=None, frm="<sip:100@example.test>", to="<sip:200@example.test>",
+        tags=("a", "b")):
     body = sdp or ""
-    lines = [first, "Via: SIP/2.0/UDP x;branch=z9hG4bK1", "From: %s;tag=a" % frm, "To: %s" % to,
+    lines = [first, "Via: SIP/2.0/UDP x;branch=z9hG4bK1", "From: %s;tag=%s" % (frm, tags[0]),
+             "To: %s;tag=%s" % (to, tags[1]),
              "Call-ID: %s" % call_id, "CSeq: %s" % cseq, "Content-Length: %d" % len(body)]
     if sdp:
         lines.insert(5, "Content-Type: application/sdp")
@@ -39,18 +41,19 @@ def sdp(ip, port, pts="0 101", proto="RTP/AVP"):
             % (ip, ip, port, proto, pts))
 
 
-def rtp(t0, src, sport, dst, dport, n=50, ssrc=1, pt=0, skip=(), dscp=46):
+def rtp(t0, src, sport, dst, dport, n=50, ssrc=1, pt=0, skip=(), dscp=46, seqs=None):
     out = []
     for i in range(n):
         if i in skip:
             continue
-        pl = struct.pack(">BBHII", 0x80, pt, i, i * 160, ssrc) + b"\xff" * 160
+        seq = seqs[i] if seqs else i
+        pl = struct.pack(">BBHII", 0x80, pt, seq, i * 160, ssrc) + b"\xff" * 160
         out.append((t0 + i * 0.02, frame(src, sport, dst, dport, pl, dscp)))
     return out
 
 
 def call(caller=PHONE, caller_sdp_ip=PHONE, to_caller=True, to_callee=True, skip=(), final=None,
-         acks=True):
+         acks=True, rtp_port=4000, extra=()):
     cid = "call-1"
     pk = [(1.0, frame(caller, 5060, PBX, 5060, sip("INVITE sip:200@example.test SIP/2.0", cid,
                                                      "1 INVITE", sdp(caller_sdp_ip, 4000)))),
@@ -65,9 +68,10 @@ def call(caller=PHONE, caller_sdp_ip=PHONE, to_caller=True, to_callee=True, skip
         pk += [(2.5, frame(PBX, 5060, caller, 5060, sip("SIP/2.0 200 OK", cid, "1 INVITE", sdp(PBX, 10000)))),
                (3.5, frame(PBX, 5060, caller, 5060, sip("SIP/2.0 200 OK", cid, "1 INVITE", sdp(PBX, 10000))))]
     if to_callee:
-        pk += rtp(2.1, caller, 4000, PBX, 10000, ssrc=1, skip=skip)
+        pk += rtp(2.1, caller, rtp_port, PBX, 10000, ssrc=1, skip=skip)
     if to_caller:
-        pk += rtp(2.1, PBX, 10000, caller, 4000, ssrc=2)
+        pk += rtp(2.1, PBX, 10000, caller, rtp_port, ssrc=2)
+    pk += list(extra)
     pk.append((4.0, frame(caller, 5060, PBX, 5060, sip("BYE sip:200@example.test SIP/2.0", cid, "2 BYE"))))
     pk.append((4.01, frame(PBX, 5060, caller, 5060, sip("SIP/2.0 200 OK", cid, "2 BYE"))))
     return sorted(pk, key=lambda p: p[0])
@@ -129,10 +133,95 @@ class CheckerTests(unittest.TestCase):
         self.assertIn("private media address 192.168.0.20", text)
         self.assertIn("One-way audio", text)
 
+    def notes(self, res):
+        return [f["text"] for c in res["calls"] for f in c["findings"] if f["severity"] == "note"]
+
+    def test_nat_with_symmetric_rtp_is_only_a_note(self):
+        # Phone behind NAT: private SDP, NAT rewrites the RTP port, the PBX latches onto it.
+        code, out, res = self.run_on(call(caller=NAT_PUB, caller_sdp_ip="192.168.0.20", rtp_port=31000))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(res["calls"][0]["streams"]), 2)
+        self.assertIn("symmetric RTP", " ".join(self.notes(res)))
+
     def test_failed_call_gets_a_hint(self):
         code, out, res = self.run_on(call(final="404 Not Found"))
         self.assertEqual(code, 1)
-        self.assertIn("dial plan", " ".join(self.problems(res)))
+        self.assertIn("Call failed: 404 Not Found. Likely cause: the dial plan", " ".join(self.problems(res)))
+
+    def test_midcall_replies_that_keep_the_call_up(self):
+        cid, a, b = "call-1", (PHONE, 5060, PBX, 5060), (PBX, 5060, PHONE, 5060)
+        extra = [(3.0, frame(*a, sip("INVITE sip:200@example.test SIP/2.0", cid, "2 INVITE", sdp(PHONE, 4000)))),
+                 (3.1, frame(*b, sip("SIP/2.0 488 Not Acceptable Here", cid, "2 INVITE"))),
+                 (3.2, frame(*b, sip("SIP/2.0 487 Request Terminated", cid, "1 INVITE"))),  # forked branch
+                 (4.02, frame(*b, sip("BYE sip:100@example.test SIP/2.0", cid, "1 BYE", tags=("b", "a")))),
+                 (4.03, frame(*a, sip("SIP/2.0 481 Call/Transaction Does Not Exist", cid, "1 BYE",
+                                      tags=("b", "a"))))]
+        code, out, res = self.run_on(call(extra=extra))
+        self.assertEqual(code, 0, out)
+        notes = " ".join(self.notes(res))
+        self.assertIn("re-INVITE rejected with 488", notes)
+        self.assertIn("481 Call/Transaction Does Not Exist to BYE", notes)
+        self.assertNotIn("487", notes)
+
+    def test_reinvite_481_is_a_problem(self):
+        cid = "call-1"
+        extra = [(3.0, frame(PHONE, 5060, PBX, 5060, sip("INVITE sip:200@example.test SIP/2.0", cid, "2 INVITE"))),
+                 (3.1, frame(PBX, 5060, PHONE, 5060, sip("SIP/2.0 481 Call Does Not Exist", cid, "2 INVITE")))]
+        code, out, res = self.run_on(call(extra=extra))
+        self.assertEqual(code, 1)
+        self.assertIn("re-INVITE got 481", " ".join(self.problems(res)))
+
+    def test_auth_challenge_is_part_of_setup(self):
+        cid, a, b = "call-1", (PHONE, 5060, PBX, 5060), (PBX, 5060, PHONE, 5060)
+        pk = [(0.5, frame(*a, sip("INVITE sip:200@example.test SIP/2.0", cid, "1 INVITE", sdp(PHONE, 4000)))),
+              (0.6, frame(*b, sip("SIP/2.0 407 Proxy Authentication Required", cid, "1 INVITE"))),
+              (1.0, frame(*a, sip("INVITE sip:200@example.test SIP/2.0", cid, "2 INVITE", sdp(PHONE, 4000)))),
+              (2.0, frame(*b, sip("SIP/2.0 200 OK", cid, "2 INVITE", sdp(PBX, 10000)))),
+              (2.05, frame(*a, sip("ACK sip:200@example.test SIP/2.0", cid, "2 ACK"))),
+              (2.06, frame(*b, sip("SIP/2.0 200 OK", cid, "2 INVITE", sdp(PBX, 10000))))]
+        pk += rtp(2.1, PHONE, 4000, PBX, 10000, ssrc=1) + rtp(2.1, PBX, 10000, PHONE, 4000, ssrc=2)
+        code, out, res = self.run_on(sorted(pk, key=lambda p: p[0]))
+        self.assertEqual(code, 0, out)
+        self.assertIn("answered", res["calls"][0]["result"])
+
+    def test_callee_bye_from_same_host_is_attributed_by_tag(self):
+        cid = "call-1"
+        pk = [p for p in call() if b"BYE" not in p[1]]
+        pk += [(4.0, frame(PBX, 40000, PHONE, 5060, sip("BYE sip:100@example.test SIP/2.0", cid, "1 BYE",
+                                                         tags=("b", "a"))))]
+        code, out, res = self.run_on(sorted(pk, key=lambda p: p[0]))
+        self.assertIn("ended by callee", res["calls"][0]["result"])
+
+    def test_reordered_packet_at_sequence_wrap(self):
+        seqs = [65520 + i for i in range(15)] + [0, 65535] + list(range(1, 34))
+        pk = call(to_caller=False)
+        pk += rtp(2.1, PBX, 10000, PHONE, 4000, ssrc=2, seqs=seqs)
+        code, out, res = self.run_on(sorted(pk, key=lambda p: p[0]))
+        self.assertEqual(code, 0, out)
+        back = [s for s in res["streams"] if s["dst"].startswith(PHONE)][0]
+        self.assertEqual(back["loss_pct"], 0.0)
+
+    def test_duplicate_frames_are_dropped(self):
+        pk = call()
+        doubled = sorted(pk + [(t + 0.000005, fr) for t, fr in pk], key=lambda p: p[0])
+        code, out, res = self.run_on(doubled)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(res["duplicates"], len(pk))
+        self.assertEqual([s["packets"] for s in res["calls"][0]["streams"]], [50, 50])
+        self.assertIn("duplicate packet(s) dropped", out)
+
+    def test_proxy_capture_sees_each_hop_once(self):
+        proxy = "192.168.1.30"
+        cid = "call-1"
+        pk = [(1.0, frame(PHONE, 5060, proxy, 5060, sip("INVITE sip:200@example.test SIP/2.0", cid, "1 INVITE",
+                                                         sdp(PHONE, 4000)))),
+              (1.01, frame(proxy, 5060, PBX, 5060, sip("INVITE sip:200@example.test SIP/2.0", cid, "1 INVITE",
+                                                        sdp(PHONE, 4000)))),
+              (2.0, frame(PBX, 5060, proxy, 5060, sip("SIP/2.0 200 OK", cid, "1 INVITE", sdp(PBX, 10000)))),
+              (2.01, frame(proxy, 5060, PHONE, 5060, sip("SIP/2.0 200 OK", cid, "1 INVITE", sdp(PBX, 10000))))]
+        pk += rtp(2.1, PHONE, 4000, PBX, 10000, ssrc=1) + rtp(2.1, PBX, 10000, PHONE, 4000, ssrc=2)
+        code, out, res = self.run_on(sorted(pk, key=lambda p: p[0]))
+        self.assertNotIn("no ACK seen", " ".join(self.problems(res)))
 
     def test_missing_ack(self):
         code, out, res = self.run_on(call(acks=False))

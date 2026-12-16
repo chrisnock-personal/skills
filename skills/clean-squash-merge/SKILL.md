@@ -1,6 +1,6 @@
 ---
 name: clean-squash-merge
-description: Squash-merge a GitHub pull request safely with a clean commit message. Refuses drafts and failing or pending checks, retargets stacked pull requests before the branch is deleted, removes AI-tool and bot co-author trailers, session-id lines and "Generated with" footers from the squash message, sets the commit author email if asked, then checks the merge commit really came out clean. Use when asked to merge a PR, land a stack of PRs, or keep AI credit lines out of a repo's history.
+description: Squash-merge a GitHub pull request safely with a clean commit message. Refuses drafts and failing or pending checks, merges only the commit that was checked, retargets stacked pull requests before the branch is deleted, removes AI-tool and bot co-author trailers, session-id lines and "Generated with" footers from the squash message, sets the commit author email if asked, then checks the merge commit really came out clean. Use when asked to merge a PR, land a stack of PRs, or keep AI credit lines out of a repo's history.
 license: MIT
 compatibility: bash, grep and the GitHub CLI (gh) signed in with permission to merge in the repository.
 ---
@@ -39,7 +39,7 @@ bash scripts/clean_squash_merge.sh --author-email 12345+user@users.noreply.githu
 | `--author-email EMAIL` | Author email on the squash commit. A GitHub noreply address keeps a personal email out of history |
 | `--strip REGEX` | Also drop message lines matching REGEX (case-insensitive) |
 | `--keep-branch` | Keep the head branch (deleted by default) |
-| `--ignore-checks` | Merge with failing or pending checks. Only when the owner says so |
+| `--ignore-checks` | Merge with failing, pending or not-yet-started checks. Only when the owner says so |
 
 | Exit code | Meaning |
 |---|---|
@@ -50,15 +50,16 @@ bash scripts/clean_squash_merge.sh --author-email 12345+user@users.noreply.githu
 
 What it does, in order:
 
-1. Refuses closed or draft PRs, and PRs whose checks are failing or still running.
-2. Retargets open PRs based on this PR's branch onto its base. GitHub closes stacked PRs when their base branch is deleted, so this must happen first.
+1. Refuses closed or draft PRs, and PRs whose checks are failing or still running. If no checks are reported but the repo has workflows, it refuses too: right after a push they may not have started yet.
+2. Notes the PR's head commit. The merge is pinned to it (`--match-head-commit`), so a push after the checks cannot slip in.
 3. Builds the message from the PR's commits and removes:
-   - `Co-authored-by:` lines naming an AI tool or a `[bot]` account (Claude, Anthropic, OpenAI, ChatGPT, Codex, Copilot, Cursor, opencode, Aider, Devin, Gemini)
+   - `Co-authored-by:` lines whose `<address>` belongs to an AI tool or bot: any `[bot]@users.noreply.github.com`, `noreply@anthropic.com`, `noreply@opencode.ai`, Copilot, `cursoragent@cursor.com`, `noreply@aider.chat`
    - `Claude-Session:` lines
-   - "Generated with/by ..." footers naming those tools
-   - Human co-authors and `Signed-off-by:` lines are kept.
-4. Squash-merges with subject `PR title (#N)`, and deletes the branch.
-5. Reads the merge commit back from GitHub and checks the author email and message.
+   - footer lines like "Generated with Claude Code" (the tool name right after "Generated with/by")
+   - Only the address counts, so a human co-author called Claude or Devin, or at a domain like `precursor.io`, is kept. `Signed-off-by:` lines are kept.
+4. Squash-merges with subject `PR title (#N)`, keeping the branch for now. If GitHub refuses, nothing else has changed.
+5. Retargets open PRs based on this PR's branch onto its base, then deletes the branch. GitHub closes stacked PRs when their base branch is deleted, so the order matters. For a PR from a fork both steps are skipped.
+6. Reads the merge commit back from GitHub and checks the author email and message.
 
 To clean a message without merging (for a commit you are about to make):
 
@@ -85,6 +86,7 @@ Do not add AI co-author trailers or "Generated with" footers if the owner does n
 ## Limits
 
 - Lines already in the default branch's history are not touched. This only affects new merges.
-- The patterns match common tool names. Use `--strip` for anything else the owner wants removed.
-- `--author-email` needs a gh version whose `gh pr merge --help` lists it.
+- The address list covers common tools. Use `--strip` for anything else the owner wants removed, for example `--strip '<.*@example-ai\.dev>'`.
+- A repo with workflows that never run on pull requests will always show "no checks reported". Use `--ignore-checks` there once the owner agrees.
+- `--author-email` and `--match-head-commit` need a gh version whose `gh pr merge --help` lists them.
 - Merge queues and repos that only allow merge commits or rebase need a different approach. The script stops if GitHub refuses the squash.

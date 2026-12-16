@@ -14,27 +14,27 @@ import json
 import re
 import struct
 import sys
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 
 # Static RTP payload types (RFC 3551): name and clock rate.
 STATIC_PT = {0: ("PCMU", 8000), 3: ("GSM", 8000), 4: ("G723", 8000), 8: ("PCMA", 8000),
              9: ("G722", 8000), 13: ("CN", 8000), 18: ("G729", 8000)}
 COMPACT = {"i": "call-id", "f": "from", "t": "to", "v": "via", "m": "contact",
            "c": "content-type", "l": "content-length"}
-HINTS = {
-    403: "forbidden: wrong credentials, IP not allowed (ACL/trunk auth) or calling rule",
-    404: "not found: dial plan, routing or number format",
-    408: "timeout: the next hop never answered (down, firewall, DNS)",
-    480: "temporarily unavailable: the endpoint is offline or not registered",
-    481: "call/transaction does not exist: the far end lost the dialog (often a session timer or NAT problem)",
-    484: "address incomplete: number format or dial plan",
-    486: "busy",
-    488: "not acceptable here: no common codec or an SRTP/RTP mismatch in the SDP",
-    500: "server error on the far end",
-    503: "service unavailable: no route/trunk available, or the server is overloaded",
-    603: "declined",
+HINTS = {  # likely cause of a final failure response
+    403: "wrong credentials, IP not allowed (ACL or trunk auth) or a calling rule",
+    404: "the dial plan, routing or number format",
+    408: "the next hop never answered (down, firewall, DNS), or it rang too long without an answer",
+    480: "the endpoint is offline or not registered, or it rang too long without an answer",
+    481: "the far end lost the dialog (often a session timer or NAT problem)",
+    484: "the number format or dial plan",
+    486: "the callee is busy",
+    488: "no common codec, or SRTP offered on one side only",
+    500: "an error on the far-end server",
+    503: "no route or trunk available, or the server is overloaded",
+    603: "the callee declined",
 }
-LOSS_PCT, JITTER_MS, GAP_S, MIN_STREAM = 1.0, 30.0, 2.0, 10
+LOSS_PCT, JITTER_MS, GAP_S, MIN_STREAM, DUP_S = 1.0, 30.0, 2.0, 10, 0.05
 SIP_START = re.compile(rb"^(?:[A-Z]+ \S+ SIP/2\.0\r?\n|SIP/2\.0 \d{3} )")
 
 
@@ -151,7 +151,10 @@ def parse_sip(payload):
             key = key.strip().lower()
             hdr.setdefault(COMPACT.get(key, key), val.strip())
     cseq = hdr.get("cseq", "").split()
+    tag = re.search(r";\s*tag=([^;\s]+)", hdr.get("from", ""))
     msg = {"call_id": hdr.get("call-id", "?"), "cseq_method": cseq[-1].upper() if cseq else "",
+           "cseq_num": int(cseq[0]) if cseq and cseq[0].isdigit() else None,
+           "from_tag": tag.group(1) if tag else None,
            "from": _uri(hdr.get("from", "")), "to": _uri(hdr.get("to", "")), "sdp": None}
     if lines[0].startswith("SIP/2.0"):
         msg["code"] = int(lines[0][8:11])
@@ -226,11 +229,24 @@ def codec_name(pt, sdp):
 # ---------- analysis
 def analyse(path):
     msgs, rtp, frags, total, first_t, last_t = [], defaultdict(list), 0, 0, None, None
+    recent, order, dups = {}, deque(), 0
     for t, lt, fr in read_packets(path):
         total += 1
         first_t = t if first_t is None else first_t
         last_t = t
-        u = udp_of(ip_packet(lt, fr))
+        ipk = ip_packet(lt, fr)
+        if ipk:  # the same IP packet seen twice within DUP_S (tcpdump -i any on loopback, bridges)
+            while order and t - order[0][0] > DUP_S:
+                old_t, old_h = order.popleft()
+                if recent.get(old_h) == old_t:
+                    del recent[old_h]
+            h = hash(ipk)
+            if h in recent:
+                dups += 1
+                continue
+            recent[h] = t
+            order.append((t, h))
+        u = udp_of(ipk)
         if u == "frag":
             frags += 1
             continue
@@ -252,7 +268,7 @@ def analyse(path):
         if (key[2], key[3]) in endpoints or (key[0], key[1]) in endpoints or len(pkts) >= MIN_STREAM:
             streams.append(stream_stats(key, pkts))
     result = {"file": path, "packets": total, "start": first_t, "end": last_t,
-              "fragments": frags, "calls": calls, "registrations": regs, "streams": streams}
+              "fragments": frags, "duplicates": dups, "calls": calls, "registrations": regs, "streams": streams}
     attach_media(result)
     return result
 
@@ -271,16 +287,21 @@ def build_calls(msgs):
             calls[m["call_id"]] = {"call_id": m["call_id"], "from": m["from"], "to": m["to"],
                                    "caller_ip": m["src"], "callee_ip": m["dst"], "ladder": [],
                                    "sdp": {}, "sdp_sig": {}, "final": None, "answered_at": None,
-                                   "ended": None, "cancelled": False, "ok_count": 0,
-                                   "acked": False, "invites": 0, "replies": 0, "midcall_errors": [],
+                                   "ended": None, "cancelled": False, "ok_hops": Counter(),
+                                   "acked": False, "invites": 0, "replies": 0, "midcall": [],
+                                   "caller_tag": m["from_tag"], "answer_cseq": None,
                                    "caller_addr": (m["src"], m["sport"]),
                                    "callee_addr": (m["dst"], m["dport"])}
         c = calls.get(m["call_id"])
         if not c:
             continue
         addr = (m["src"], m["sport"])
-        side = ("caller" if addr == c["caller_addr"] else "callee" if addr == c["callee_addr"]
-                else "caller" if m["src"] == c["caller_ip"] else "callee")
+        if c["caller_tag"] and m["from_tag"]:  # requests carry the sender's tag in From
+            by_caller = m["from_tag"] == c["caller_tag"]
+            side = "caller" if by_caller == bool(m["method"]) else "callee"
+        else:
+            side = ("caller" if addr == c["caller_addr"] else "callee" if addr == c["callee_addr"]
+                    else "caller" if m["src"] == c["caller_ip"] else "callee")
         note = ""
         if m["sdp"]:
             s = m["sdp"]
@@ -298,18 +319,32 @@ def build_calls(msgs):
         elif m["method"] == "BYE" and not c["ended"]:
             c["ended"] = {"by": side, "ip": m["src"], "t": m["t"]}
         elif m["code"] and m["cseq_method"] == "INVITE":
-            c["replies"] += 1
-            if c["answered_at"] is None and m["code"] >= 200:
+            setup = c["answered_at"] is None or (m["cseq_num"] == c["answer_cseq"]
+                                                 and m["from_tag"] in (None, c["caller_tag"]))
+            if setup:  # replies to the INVITE that set up the call (any fork, any hop)
+                c["replies"] += 1
+                if c["answered_at"] is None and m["code"] >= 200:
+                    if 200 <= m["code"] < 300:
+                        c["answered_at"], c["final"] = m["t"], m["label"]
+                        c["answer_cseq"] = m["cseq_num"]
+                    elif m["code"] not in (401, 407):
+                        c["final"] = m["label"]
                 if 200 <= m["code"] < 300:
-                    c["answered_at"], c["final"] = m["t"], m["label"]
-                elif m["code"] not in (401, 407):
-                    c["final"] = m["label"]
-            if 200 <= m["code"] < 300:
-                c["ok_count"] += 1
-            if c["answered_at"] is not None and m["code"] >= 400 and m["code"] not in (401, 407, 491):
-                c["midcall_errors"].append(m["label"])
-        elif m["code"] in (408, 481) and m["cseq_method"] in ("UPDATE", "BYE", "OPTIONS"):
-            c["midcall_errors"].append("%s to %s" % (m["label"], m["cseq_method"]))
+                    c["ok_hops"][(m["src"], m["dst"])] += 1
+            elif m["code"] in (408, 481):
+                c["midcall"].append(("problem", "re-INVITE got %s: the dialog was lost on one side "
+                                     "(session timer or NAT binding problem)." % m["label"]))
+            elif m["code"] >= 300 and m["code"] not in (401, 407, 487, 491):
+                c["midcall"].append(("note", "re-INVITE rejected with %s: a hold, transfer or codec "
+                                     "change failed; the call itself stays up." % m["label"]))
+        elif m["code"] in (408, 481) and m["cseq_method"] == "BYE":
+            c["midcall"].append(("note", "%s to BYE: the other side had already ended the call (both "
+                                 "hung up at once) or had lost the dialog." % m["label"]))
+        elif m["code"] in (408, 481) and m["cseq_method"] in ("UPDATE", "OPTIONS"):
+            c["midcall"].append(("problem", "%s to %s: the dialog was lost on one side (session timer "
+                                 "or NAT binding problem)." % (m["label"], m["cseq_method"])))
+    for c in calls.values():  # retransmitted 2xx, per hop (a proxy capture sees each hop once)
+        c["ok_count"] = max(c.pop("ok_hops").values(), default=0)
     return list(calls.values()), list(regs.values())
 
 
@@ -317,12 +352,15 @@ def stream_stats(key, pkts):
     src, sport, dst, dport, ssrc = key
     pts = Counter(p[3] for p in pkts)
     main_pt = pts.most_common(1)[0][0]
-    ext, cycles, prev = [], 0, None
-    for p in pkts:
-        if prev is not None and p[1] < prev and prev - p[1] > 30000:
-            cycles += 1
-        prev = p[1]
-        ext.append(cycles * 65536 + p[1])
+    ext, top = [], None
+    for p in pkts:  # extend 16-bit sequence numbers relative to the highest seen (RFC 3550 A.1)
+        if top is None:
+            e = p[1] + 65536
+        else:
+            d = (p[1] - top) & 0xFFFF
+            e = top + (d - 65536 if d >= 32768 else d)
+        top = e if top is None or e > top else top
+        ext.append(e)
     seen = set(ext)
     expected = max(ext) - min(ext) + 1
     lost = max(expected - len(seen), 0)
@@ -356,16 +394,9 @@ def attach_media(res):
         c["streams"], c["findings"] = [], []
         f = c["findings"]
         add = lambda sev, text: f.append({"severity": sev, "text": text})
-        for side in ("caller", "callee"):
-            s, sig = c["sdp"].get(side), c["sdp_sig"].get(side)
-            if s and is_private(s["ip"]) and not is_private(sig):
-                add("problem", "%s's SDP offers private media address %s:%s, but its SIP came from "
-                    "public %s. The far end will send audio to an address it cannot reach: a NAT "
-                    "problem (expect one-way or no audio). Fix NAT handling (external IP setting, "
-                    "SBC, STUN) and check for a SIP ALG." % (side, s["ip"], s["port"], sig))
         if c["sdp"].get("caller") and c["sdp"].get("callee"):
             a, b = c["sdp"]["caller"]["proto"], c["sdp"]["callee"]["proto"]
-            if a != b:
+            if ("SAVP" in a.upper()) != ("SAVP" in b.upper()):
                 add("problem", "Media profile mismatch: caller offers %s, callee answers %s "
                     "(SRTP on one side only)." % (a, b))
         if c["final"] is None and not c["cancelled"]:
@@ -378,16 +409,30 @@ def attach_media(res):
         elif c["answered_at"] is None and c["final"]:
             code = int(c["final"][:3])
             if not (code == 487 and c["cancelled"]):
-                add("problem", "Call failed: %s. %s" % (c["final"], HINTS.get(code, "")))
+                hint = HINTS.get(code)
+                add("problem", "Call failed: %s.%s" % (c["final"], " Likely cause: %s." % hint if hint else ""))
         if c["answered_at"] is not None and c["ok_count"] > 1 and not c["acked"]:
             add("problem", "200 OK sent %d times and no ACK seen: the ACK is not getting back "
                 "(NAT, Contact or Record-Route problem). The call drops after about 32 s."
                 % c["ok_count"])
-        for e in c["midcall_errors"]:
-            add("problem", "Mid-call error %s: session timer or NAT binding problem; the dialog "
-                "was lost on one side." % e)
-        if c["answered_at"] is not None:
-            check_media(c, res["streams"], used, add)
+        for sev, text in c["midcall"]:
+            add(sev, text)
+        reached = check_media(c, res["streams"], used, add) if c["answered_at"] is not None else set()
+        for side in ("caller", "callee"):
+            s, sig = c["sdp"].get(side), c["sdp_sig"].get(side)
+            if not (s and is_private(s["ip"]) and not is_private(sig)):
+                continue
+            if side in reached:
+                add("note", "The %s is behind NAT (SDP offers private %s:%s, SIP came from public %s), "
+                    "but audio still reaches it: the far end sends RTP back to where the %s's RTP "
+                    "comes from (symmetric RTP / latching)." % (side, s["ip"], s["port"], sig, side))
+            else:
+                add("problem" if c["answered_at"] is not None else "note",
+                    "The %s's SDP offers private media address %s:%s, but its SIP came from public %s. "
+                    "The far end will send audio to an address it cannot reach: a NAT problem "
+                    "(expect one-way or no audio). Fix NAT handling (external IP setting, SBC, STUN, "
+                    "or symmetric RTP on the far end) and check for a SIP ALG."
+                    % (side, s["ip"], s["port"], sig))
         if c["ended"]:
             c["result"] = "ended by %s (BYE from %s)" % (c["ended"]["by"], c["ended"]["ip"])
             if c["answered_at"] is not None:
@@ -409,9 +454,14 @@ def check_media(c, streams, used, add):
         s = c["sdp"].get(side)
         if s:
             sides[side] = ({s["ip"], c["sdp_sig"][side]}, s["port"], s)
-    toward = {}
+    toward = {side: [s for s in streams if s["dst_ip"] in ips and s["dport"] == port]
+              for side, (ips, port, _) in sides.items()}
+    for side, other in (("caller", "callee"), ("callee", "caller")):
+        if side in sides and other in sides:  # latching: RTP sent back to where side's RTP comes from
+            back = {(s["src_ip"], s["sport"]) for s in toward[other]}
+            have = {id(s) for s in toward[side]}
+            toward[side] += [s for s in streams if (s["dst_ip"], s["dport"]) in back and id(s) not in have]
     for side, (ips, port, sdp) in sides.items():
-        toward[side] = [s for s in streams if s["dst_ip"] in ips and s["dport"] == port]
         for s in toward[side]:
             used.add(id(s))
             c["streams"].append(s)
@@ -421,9 +471,10 @@ def check_media(c, streams, used, add):
             if str(s["pt"]) not in sdp["pts"] and str(s["pt"]) not in evt:
                 add("problem", "RTP to %s uses payload type %d, which its SDP did not list (%s): "
                     "codec mismatch." % (s["dst"], s["pt"], " ".join(sdp["pts"])))
+    reached = {side for side in sides if toward[side]}
     if len(sides) < 2:
         add("note", "Only one side's SDP was seen, so the media path cannot be checked.")
-        return
+        return reached
     held = any(sides[x][2]["dir"] != "sendrecv" for x in sides)
     if not toward["caller"] and not toward["callee"]:
         add("problem", "Answered, but no RTP to either side's SDP address in the capture. Either "
@@ -449,6 +500,7 @@ def check_media(c, streams, used, add):
         if s["dscp"] != 46:
             add("note", "RTP %s -> %s is marked DSCP %d, not EF (46): no voice priority on "
                 "congested links." % (s["src"], s["dst"], s["dscp"]))
+    return reached
 
 
 # ---------- output
@@ -461,6 +513,9 @@ def print_report(res, brief):
     print("Capture: %s, %d packets over %.1f s" % (res["file"], res["packets"], span))
     print("Found: %d call(s), %d registration(s), %d RTP stream(s)"
           % (len(res["calls"]), len(res["registrations"]), len(res["streams"])))
+    if res["duplicates"]:
+        print("Note: %d duplicate packet(s) dropped (the same packet captured twice, e.g. tcpdump -i any "
+              "on loopback)." % res["duplicates"])
     if res["fragments"]:
         print("Note: %d fragmented UDP packet(s) skipped. Large SIP messages over UDP get "
               "fragmented and are often dropped by firewalls; consider SIP over TCP." % res["fragments"])

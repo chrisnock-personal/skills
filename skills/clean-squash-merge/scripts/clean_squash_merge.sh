@@ -4,32 +4,39 @@
 #   clean_squash_merge.sh [options] OWNER/REPO NUMBER
 #   clean_squash_merge.sh --filter < message.txt     (just clean a message)
 #
-# Gates on checks and draft state, retargets stacked PRs, removes AI-tool and bot
-# credit lines from the squash message, merges, then verifies the merge commit.
+# Gates on checks and draft state, removes AI-tool and bot credit lines from the
+# squash message, merges the checked head commit, retargets stacked PRs, deletes
+# the head branch, then verifies the merge commit.
 # Needs: bash, gh (signed in), grep. Exit codes: 0 merged (or dry run ok),
 # 1 refused or failed, 2 usage error, 4 merged but verification found a problem.
 set -euo pipefail
 
-AI_RE='claude|anthropic|openai|chatgpt|codex|copilot|cursor|opencode|aider|devin|gemini|\[bot\]'
+# Co-author addresses of AI tools and bots. Matched on the <address> only, so a
+# human called Claude or Devin, or at a domain like precursor.io, is kept.
+AI_ADDR='[^>]*\[bot\]@users\.noreply\.github\.com|noreply@anthropic\.com|noreply@opencode\.ai'
+AI_ADDR+='|([0-9]+\+)?copilot@(users\.noreply\.)?github\.com|cursoragent@cursor\.com|noreply@aider\.chat'
+AI_ADDR+='|[^>]*@openbot\.local'
+# Tool names in a "Generated with ..." footer line.
+AI_TOOL='claude|opencode|codex|copilot|cursor|aider|chatgpt|gemini|devin|openbot'
 DRY=0 AUTHOR="" KEEP_BRANCH=0 IGNORE_CHECKS=0 EXTRA=""
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; cat <<'EOF'
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; cat <<'EOF'
 Options:
   --dry-run            show what would happen, change nothing
   --author-email EMAIL author email for the squash commit (e.g. a GitHub noreply address)
   --strip REGEX        also drop message lines matching REGEX (case-insensitive)
   --keep-branch        do not delete the head branch
-  --ignore-checks      merge even if checks are failing or pending
+  --ignore-checks      merge even if checks are failing, pending or not started
 EOF
 }
 
 clean_message() {
-  # Drop AI/bot co-author trailers, session-id lines and "Generated with" footers;
-  # squeeze repeated blank lines. Human co-authors and Signed-off-by stay.
+  # Drop AI/bot co-author trailers, session-id lines and "Generated with <tool>"
+  # footers; squeeze repeated blank lines. Human co-authors and Signed-off-by stay.
   local extra=${1:-}
-  grep -viE "^[[:space:]]*co-authored-by:.*($AI_RE)" \
+  grep -viE "^[[:space:]]*co-authored-by:.*<($AI_ADDR)>[[:space:]]*\$" \
     | grep -viE '^[[:space:]]*claude-session:' \
-    | grep -viE "generated (with|by) .*($AI_RE)" \
+    | grep -viE "^[[:space:]]*([^[:space:]]+[[:space:]]+)?generated (with|by) \\[?($AI_TOOL)([^[:alnum:]]|\$)" \
     | { if [ -n "$extra" ]; then grep -viE -- "$extra"; else cat; fi; } \
     | cat -s || true
 }
@@ -53,18 +60,26 @@ done
 R=$1 N=$2
 [[ $R == */* && $N =~ ^[0-9]+$ ]] || { echo "expected OWNER/REPO NUMBER" >&2; exit 2; }
 
-view() { gh pr view -R "$R" "$N" --json "$1" --jq "$2"; }
-state=$(view state .state)
+IFS=$'\t' read -r state draft head base oid cross title < <(gh pr view -R "$R" "$N" \
+  --json state,isDraft,headRefName,baseRefName,headRefOid,isCrossRepository,title \
+  --jq '[.state, .isDraft, .headRefName, .baseRefName, .headRefOid, .isCrossRepository, .title] | @tsv') \
+  || { echo "could not read $R#$N" >&2; exit 1; }
 [ "$state" = OPEN ] || { echo "$R#$N is $state, not open" >&2; exit 1; }
-[ "$(view isDraft .isDraft)" = false ] || { echo "$R#$N is a draft" >&2; exit 1; }
-title=$(view title .title); head=$(view headRefName .headRefName); base=$(view baseRefName .baseRefName)
+[ "$draft" = false ] || { echo "$R#$N is a draft" >&2; exit 1; }
 
 if [ "$IGNORE_CHECKS" = 0 ]; then
-  rc=0; gh pr checks -R "$R" "$N" >/dev/null 2>&1 || rc=$?
+  rc=0; out=$(gh pr checks -R "$R" "$N" 2>&1) || rc=$?
   case $rc in
     0) echo "checks: all passed" ;;
     8) echo "checks still running on $R#$N; wait, or use --ignore-checks" >&2; exit 1 ;;
-    *) if grep -qi 'no checks reported' <<<"$(gh pr checks -R "$R" "$N" 2>&1)"; then echo "checks: none configured"
+    *) if grep -qi 'no checks reported' <<<"$out"; then
+         wf=$(gh api "repos/$R/actions/workflows" --jq .total_count)
+         if [ "$wf" != 0 ]; then
+           echo "no checks reported yet on $R#$N, but the repo has $wf workflow(s);" \
+                "wait for them to start, or use --ignore-checks" >&2
+           exit 1
+         fi
+         echo "checks: none configured"
        else echo "checks failing on $R#$N; fix them, or use --ignore-checks" >&2; exit 1; fi ;;
   esac
 fi
@@ -72,24 +87,30 @@ fi
 body=$(gh pr view -R "$R" "$N" --json commits \
   --jq '.commits[] | .messageHeadline + "\n\n" + .messageBody + "\n"' | clean_message "$EXTRA")
 subject="$title (#$N)"
-deps=$(gh pr list -R "$R" --state open --base "$head" --json number --jq '.[].number')
+deps=""  # stacked PRs; a fork's branch name says nothing about branches in this repo
+[ "$cross" = true ] || deps=$(gh pr list -R "$R" --state open --base "$head" --json number --jq '.[].number')
 
 if [ "$DRY" = 1 ]; then
-  echo "DRY RUN: would squash-merge $R#$N into $base${AUTHOR:+ as $AUTHOR}"
+  echo "DRY RUN: would squash-merge $R#$N (head ${oid:0:7}) into $base${AUTHOR:+ as $AUTHOR}"
   for d in $deps; do echo "would retarget stacked PR #$d from $head to $base"; done
   printf -- '--- commit message ---\n%s\n\n%s\n----------------------\n' "$subject" "$body"
   exit 0
 fi
 
-for d in $deps; do  # before the head branch is deleted, or GitHub closes them
+# Merge only the commit that was checked. The branch stays until stacked PRs are
+# retargeted, so a refused merge changes nothing.
+args=(--squash --subject "$subject" --body "$body" --match-head-commit "$oid")
+[ -n "$AUTHOR" ] && args+=(--author-email "$AUTHOR")
+gh pr merge -R "$R" "$N" "${args[@]}"
+for d in $deps; do
   gh pr edit -R "$R" "$d" --base "$base" >/dev/null && echo "retargeted #$d to $base"
 done
-args=(--squash --subject "$subject" --body "$body")
-[ -n "$AUTHOR" ] && args+=(--author-email "$AUTHOR")
-[ "$KEEP_BRANCH" = 1 ] || args+=(--delete-branch)
-gh pr merge -R "$R" "$N" "${args[@]}"
+if [ "$KEEP_BRANCH" = 0 ] && [ "$cross" != true ]; then
+  if gh api -X DELETE "repos/$R/git/refs/heads/$head" >/dev/null 2>&1; then echo "deleted branch $head"
+  else echo "branch $head not deleted (already gone, or protected)"; fi
+fi
 
-sha=$(view mergeCommit .mergeCommit.oid)
+sha=$(gh pr view -R "$R" "$N" --json mergeCommit --jq .mergeCommit.oid)
 msg=$(gh api "repos/$R/commits/$sha" --jq .commit.message)
 email=$(gh api "repos/$R/commits/$sha" --jq .commit.author.email)
 bad=0

@@ -35,6 +35,7 @@ Capture on the PBX/SBC or the phone's network, make one failing call, then stop.
 sudo tcpdump -i any -s 0 -w /tmp/call.pcap 'udp port 5060 or udp portrange 10000-20000'
 ```
 
+- `-i any` on a call between two programs on the same host captures each loopback packet twice. The checker drops exact duplicates seen within 50 ms and says how many.
 - Use the system's real RTP range. Asterisk/FreePBX default to 10000-20000, many phones and Cisco use 16384-32767. If unsure, capture `udp` only.
 - `sngrep` shows live SIP ladders in a terminal and can save a pcap.
 - If SIP runs over TLS (port 5061) the capture cannot be read. Use the PBX/SBC's own SIP debug logs instead (for example `asterisk -rx 'pjsip set logger on'`).
@@ -61,13 +62,14 @@ For each call it prints the message ladder, the result (answered, failed with a 
 
 What it flags:
 
-- **PROBLEM** private media address in SDP while SIP came from a public address (classic NAT fault)
+- **PROBLEM** private media address in SDP while SIP came from a public address, and no audio reaches that side (classic NAT fault). If the far end sends RTP back to where the phone's RTP comes from (symmetric RTP, "latching"), audio works and this is only a note.
 - **PROBLEM** one-way audio (RTP toward one side only) or no RTP at all on an answered call
-- **PROBLEM** RTP payload type not offered in the SDP (codec mismatch), or RTP vs SRTP mismatch
-- **PROBLEM** failed call, with what its response code usually means
-- **PROBLEM** INVITE retransmitted with no reply, or 200 OK repeated with no ACK
-- **PROBLEM** 408/481 after the call was up, loss of 1% or more, jitter of 30 ms or more
-- **note** RTP not marked DSCP 46 (EF), long gaps in RTP, fragmented UDP, half the SDP missing
+- **PROBLEM** RTP payload type not offered in the SDP (codec mismatch), or SRTP on one side only
+- **PROBLEM** failed call, with its likely cause
+- **PROBLEM** INVITE retransmitted with no reply, or 200 OK repeated on one hop with no ACK
+- **PROBLEM** 408/481 to a re-INVITE, UPDATE or OPTIONS once the call was up (dialog lost), loss of 1% or more, jitter of 30 ms or more
+- **note** a re-INVITE rejected with another code (hold, transfer or codec change failed; the call stays up), 408/481 to a BYE (both sides hung up at once)
+- **note** RTP not marked DSCP 46 (EF), long gaps in RTP, fragmented UDP, half the SDP missing, duplicate packets dropped
 
 A clean report does not prove the network is healthy: it only covers what the capture saw. Say where the capture was taken when you report.
 
@@ -170,3 +172,5 @@ Do not change PBX, firewall or router settings without the owner's go-ahead. Do 
 - It looks at the first audio stream in each SDP. Video and multiple audio streams are ignored.
 - It cannot hear audio quality. Loss and jitter are computed from sequence numbers and timestamps at the capture point only.
 - B2BUA systems (most PBXs) give each leg its own Call-ID, so one phone call shows as two calls.
+- It keeps the last SDP from each side. If a re-INVITE moves media near the end of the capture, RTP to the old address may show as one-way audio.
+- Which side hung up comes from the From tag of the BYE; captures without tags fall back to addresses.
