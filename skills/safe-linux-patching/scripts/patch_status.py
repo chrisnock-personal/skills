@@ -6,7 +6,8 @@ and whether a reboot or service restarts are needed. It never installs,
 removes or reboots anything. Package metadata is not refreshed unless
 --refresh is given.
 
-Exit codes: 0 nothing pending, 1 needs attention (updates or reboot),
+Exit codes: 0 up to date, reboot known not needed, no restarts pending,
+1 needs attention (updates, reboot needed or unknown, restarts),
 2 usage error, 3 could not check.
 
 Python 3.9+, stdlib only. Works when piped over SSH:
@@ -165,7 +166,7 @@ def parse_needrestart(text):
         else:
             kv[k] = v
     ksta = kv.get("NEEDRESTART-KSTA")
-    reboot = None if ksta in (None, "0") else ksta in ("2", "3")
+    reboot = None if ksta not in ("0", "1", "2", "3") else ksta in ("2", "3")
     return reboot, services, kv
 
 
@@ -194,15 +195,17 @@ def check_apt(host, rep, refresh):
         pkgs = (host.read("/var/run/reboot-required.pkgs") or "").split()
         rep["reboot"]["required"] = True
         rep["reboot"]["reasons"].append("/var/run/reboot-required" + (" (" + ", ".join(pkgs) + ")" if pkgs else ""))
-    elif rep["reboot"]["required"] is None:
-        rep["reboot"]["required"] = False
     if host.which("needrestart"):
-        rc, out = host.run(["needrestart", "-b", "-r", "l"])
+        _, out = host.run(["needrestart", "-b", "-r", "l"])
         reboot, services, kv = parse_needrestart(out)
-        if reboot:
-            rep["reboot"]["required"] = True
-            rep["reboot"]["reasons"].append("needrestart: running kernel %s, expected %s"
-                                            % (kv.get("NEEDRESTART-KCUR"), kv.get("NEEDRESTART-KEXP")))
+        if reboot is not None:
+            if rep["reboot"]["required"] is None:
+                rep["reboot"]["required"] = reboot
+            if reboot:
+                rep["reboot"]["reasons"].append("needrestart: running kernel %s, expected %s"
+                                                % (kv.get("NEEDRESTART-KCUR"), kv.get("NEEDRESTART-KEXP")))
+        elif rep["reboot"]["required"] is None:
+            rep["warnings"].append("needrestart gave no reboot verdict: reboot status unknown")
         rep["services_to_restart"] = services
     else:
         rep["warnings"].append("needrestart not installed: service restarts not checked")
@@ -220,6 +223,10 @@ def parse_dnf_check_upgrade(text):
             continue
         if not line.strip():
             continue
+        if pending and not line[:1].isspace():
+            # A bare word followed by an unindented row is a header
+            # (dnf5 prints "Upgrades"), not a wrapped package name.
+            pending = ""
         if line.startswith(" ") and not pending:
             continue
         parts = (pending + " " + line).split() if pending else line.split()
@@ -447,7 +454,10 @@ def exit_code(rep):
     c = rep["counts"]
     unexpected_kept = set(rep["kept_back"]) - set(rep["held"])  # held ones are kept back on purpose
     pending = c["updates"] or c["security_patches"] or unexpected_kept
-    return 1 if pending or rep["reboot"]["required"] or rep["services_to_restart"] else 0
+    # An unknown reboot answer is not an all clear: exit 1 so a fleet summary
+    # cannot mistake it for a clean host.
+    attention = pending or rep["services_to_restart"] or rep["reboot"]["required"] is not False
+    return 1 if attention else 0
 
 
 def yesno(v):

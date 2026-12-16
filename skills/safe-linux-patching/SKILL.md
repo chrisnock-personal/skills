@@ -37,12 +37,12 @@ sudo python3 scripts/patch_status.py --refresh  # fetch fresh metadata first
 
 | Exit | Meaning |
 |---|---|
-| 0 | Up to date, no reboot or restarts pending |
-| 1 | Needs attention: updates pending, unexpected kept-back packages, reboot or service restarts needed |
+| 0 | Up to date, reboot known not needed, no restarts pending |
+| 1 | Needs attention: updates pending, unexpected kept-back packages, reboot needed or unknown, or service restarts needed |
 | 2 | Usage error |
 | 3 | Could not check (no supported package manager, no metadata cache: try `--refresh`) |
 
-The report lists each update as `security` or `other` (with advisory severity where the distro publishes it), flags kernel packages, and lists held/locked/excluded and kept-back packages. Read the `warnings`: they say which checks could not run (not root, missing `needrestart`, missing `needs-restarting`, no `lsof` for `zypper ps`). An unknown answer is reported as unknown, never as "no".
+The report lists each update as `security` or `other` (with advisory severity where the distro publishes it), flags kernel packages, and lists held/locked/excluded and kept-back packages. Read the `warnings`: they say which checks could not run (not root, missing `needrestart`, missing `needs-restarting`, no `lsof` for `zypper ps`). An unknown answer is reported as unknown, never as "no". Exit 0 is only given when every check that ran said "no"; an unknown reboot answer exits 1, so read the `reboot needed:` line and warnings before calling a host all clear.
 
 Without the script, the same checks by hand:
 
@@ -52,7 +52,7 @@ Without the script, the same checks by hand:
 | Pending updates | `apt-get -s upgrade` (simulation) | `dnf check-upgrade` (exit 100 = updates) | `zypper list-updates` |
 | Security only | lines from a `*-security` pocket | `dnf updateinfo list --updates` (dnf4), `dnf advisory list --updates` (dnf5) | `zypper list-patches --category security` |
 | Held/locked | `apt-mark showhold` | `exclude=` in `/etc/dnf/dnf.conf` and `.repo` files, `dnf versionlock list` | `zypper locks` |
-| Reboot needed | `/var/run/reboot-required` (+ `.pkgs`), `needrestart -b` (`KSTA` 2 or 3) | `dnf needs-restarting -r` (exit 1 = yes) | `zypper needs-rebooting` (exit 102 = yes) |
+| Reboot needed | `/var/run/reboot-required` (+ `.pkgs`), `needrestart -b` (`KSTA` 2 or 3 = yes, 0 or 1 = no) | `dnf needs-restarting -r` (exit 1 = yes) | `zypper needs-rebooting` (exit 102 = yes) |
 | Services to restart | `needrestart -b` (`NEEDRESTART-SVC`) | `dnf needs-restarting -s` | `zypper ps -s` |
 
 Points that trip people up:
@@ -149,7 +149,7 @@ mkdir -p report
 while read -r host; do
   ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" 'sudo -n python3 - --json' \
     < scripts/patch_status.py > "report/$host.json" 2> "report/$host.err"
-  echo "$host exit $?"      # 0 and 1 are both successful checks
+  echo "$host exit $?"      # 0 clean, 1 needs attention, 3 check failed
 done < hosts.txt
 python3 scripts/patch_status.py --summarize report/*.json
 ```

@@ -107,14 +107,26 @@ class AptParsing(unittest.TestCase):
         self.assertEqual(svcs, ["cron.service", "ssh.service"])
         self.assertEqual(kv["NEEDRESTART-KEXP"], "6.8.0-45-generic")
         self.assertFalse(ps.parse_needrestart(fx("needrestart_batch_ok.txt"))[0])
+        self.assertFalse(ps.parse_needrestart("NEEDRESTART-KSTA: 0\n")[0])
         self.assertIsNone(ps.parse_needrestart("NEEDRESTART-VER: 3.6\n")[0])
 
 
 class DnfParsing(unittest.TestCase):
-    def test_dnf5_list_and_advisories(self):
+    def test_dnf5_upgrades_header_keeps_first_update(self):
         ups = ps.parse_dnf_check_upgrade(fx("dnf5_check_upgrade.txt"))
-        self.assertEqual(len(ups), 18)
-        self.assertEqual((ups[0]["name"], ups[0]["arch"]), ("dnf5", "x86_64"))
+        self.assertEqual(len(ups), 18)  # the captured file starts with an "Upgrades" header
+        self.assertEqual((ups[0]["name"], ups[0]["arch"], ups[0]["available"]),
+                         ("dnf5", "x86_64", "5.2.18.0-7.fc43"))
+        text = ("Upgrades\n"
+                "abrt.x86_64                        2.10.5-1.fc43     updates\n"
+                "a-very-long-package-name.noarch\n"
+                "                                   3.0-2.fc43        updates\n")
+        rows = ps.parse_dnf_check_upgrade(text)
+        self.assertEqual([(u["name"], u["available"]) for u in rows],
+                         [("abrt", "2.10.5-1.fc43"),
+                          ("a-very-long-package-name", "3.0-2.fc43")])
+
+    def test_dnf5_advisories(self):
         adv = ps.parse_dnf5_advisories(fx("dnf5_advisory_updates.json"))
         self.assertEqual(adv[("dnf5", "x86_64")][:2], ("security", "Important"))
         self.assertEqual(adv[("elfutils-default-yama-scope", "noarch")][0], "enhancement")
@@ -198,13 +210,27 @@ class Collect(unittest.TestCase):
         assert_read_only(self, h)
 
     def test_debian_clean_host_exits_zero(self):
-        h = FakeHost(DEBIAN, ["apt-get"], {"apt-get -s": (0, "0 upgraded, 0 newly installed\n"),
-                                           "apt-mark": (0, "")},
-                     boot=["6.1.0-10-amd64"], running="6.1.0-10-amd64")
+        h = FakeHost(DEBIAN, ["apt-get", "needrestart"], {
+            "apt-get -s": (0, "0 upgraded, 0 newly installed\n"),
+            "apt-mark": (0, ""),
+            "needrestart": (0, fx("needrestart_batch_ok.txt")),
+        }, boot=["6.1.0-10-amd64"], running="6.1.0-10-amd64")
         rep = ps.collect(h)
         self.assertFalse(rep["reboot"]["required"])
-        self.assertIn("needrestart not installed", " ".join(rep["warnings"]))
+        self.assertEqual(rep["warnings"], [])
         self.assertEqual(ps.exit_code(rep), 0)
+
+    def test_apt_reboot_unknown_is_not_all_clear(self):
+        h = FakeHost(DEBIAN, ["apt-get"], {
+            "apt-get -s": (0, "0 upgraded, 0 newly installed\n"),
+            "apt-mark": (0, ""),
+        }, boot=["6.1.0-10-amd64"], running="6.17.1-300.fc43.x86_64")
+        rep = ps.collect(h)
+        self.assertIsNone(rep["reboot"]["required"])
+        self.assertIn("reboot needed: unknown", ps.render_text(rep))
+        self.assertIn("needrestart not installed", " ".join(rep["warnings"]))
+        self.assertEqual(ps.exit_code(rep), 1)
+        assert_read_only(self, h)
 
     def test_rocky_dnf4_fallbacks(self):
         h = FakeHost(ROCKY, ["dnf"], {
@@ -275,9 +301,11 @@ class Collect(unittest.TestCase):
         assert_read_only(self, h)
 
     def test_held_only_is_not_attention(self):
-        h = FakeHost(UBUNTU, ["apt-get"], {
+        h = FakeHost(UBUNTU, ["apt-get", "needrestart"], {
             "apt-get -s": (0, "The following packages have been kept back:\n  dpkg\n0 upgraded\n"),
-            "apt-mark showhold": (0, "dpkg\n")}, files={})
+            "apt-mark showhold": (0, "dpkg\n"),
+            "needrestart": (0, fx("needrestart_batch_ok.txt")),
+        }, files={})
         self.assertEqual(ps.exit_code(ps.collect(h)), 0)
 
     def test_unsupported(self):
