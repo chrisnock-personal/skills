@@ -1,0 +1,128 @@
+[
+  {
+    "name":"FEDORA-2026-5b05307c5f",
+    "type":"security",
+    "severity":"Important",
+    "nevra":"dnf5-5.2.18.0-7.fc43.x86_64",
+    "buildtime":"2026-11-16 00:51:31"
+  },
+  {
+    "name":"FEDORA-2026-5b05307c5f",
+    "type":"security",
+    "severity":"Important",
+    "nevra":"dnf5-plugins-5.2.18.0-7.fc43.x86_64",
+    "buildtime":"2026-11-16 00:51:31"
+  },
+  {
+    "name":"FEDORA-2026-17e10ede99",
+    "type":"enhancement",
+    "severity":"None",
+    "nevra":"elfutils-default-yama-scope-0.197-1.fc43.noarch",
+    "buildtime":"2026-11-02 01:45:35"
+  },
+  {
+    "name":"FEDORA-2026-17e10ede99",
+    "type":"enhancement",
+    "severity":"None",
+    "nevra":"elfutils-libelf-0.197-1.fc43.x86_64",
+    "buildtime":"2026-11-02 01:45:35"
+  },
+  {
+    "name":"FEDORA-2026-17e10ede99",
+    "type":"enhancement",
+    "severity":"None",
+    "nevra":"elfutils-libs-0.197-1.fc43.x86_64",
+    "buildtime":"2026-11-02 01:45:35"
+  },
+  {
+    "name":"FEDORA-2026-5b05307c5f",
+    "type":"security",
+    "severity":"Important",
+    "nevra":"libdnf5-5.2.18.0-7.fc43.x86_64",
+    "buildtime":"2026-11-16 00:51:31"
+  },
+  {
+    "name":"FEDORA-2026-5b05307c5f",
+    "type":"security",
+    "severity":"Important",
+    "nevra":"libdnf5-cli-5.2.18.0-7.fc43.x86_64",
+    "buildtime":"2026-11-16 00:51:31"
+  },
+  {
+    "name":"FEDORA-2026-d15b983466",
+    "type":"security",
+    "severity":"Moderate",
+    "nevra":"libmodulemd-2.15.4-1.fc43.x86_64",
+    "buildtime":"2026-11-24 01:46:56"
+  },
+  {
+    "name":"FEDORA-2026-c1d4b47c08",
+    "type":"bugfix",
+    "severity":"None",
+    "nevra":"libsolv-0.7.41-1.fc43.x86_64",
+    "buildtime":"2026-11-11 01:23:57"
+  },
+  {
+    "name":"FEDORA-2026-061aff8796",
+    "type":"unspecified",
+    "severity":"None",
+    "nevra":"openldap-2.6.16-1.fc43.x86_64",
+    "buildtime":"2026-11-12 03:14:26"
+  },
+  {
+    "name":"FEDORA-2026-bcf837faab",
+    "type":"security",
+    "severity":"Moderate",
+    "nevra":"p11-kit-0.26.6-1.fc43.x86_64",
+    "buildtime":"2026-12-02 01:23:11"
+  },
+  {
+    "name":"FEDORA-2026-bcf837faab",
+    "type":"security",
+    "severity":"Moderate",
+    "nevra":"p11-kit-trust-0.26.6-1.fc43.x86_64",
+    "buildtime":"2026-12-02 01:23:11"
+  },
+  {
+    "name":"FEDORA-2026-fc7eaee44a",
+    "type":"security",
+    "severity":"Important",
+    "nevra":"sqlite-libs-3.50.2-4.fc43.x86_64",
+    "buildtime":"2026-11-24 01:46:56"
+  },
+  {
+    "name":"FEDORA-2026-dd35cb7da1",
+    "type":"security",
+    "severity":"Moderate",
+    "nevra":"tpm2-tss-4.1.7-1.fc43.x86_64",
+    "buildtime":"2026-12-01 03:08:33"
+  },
+  {
+    "name":"FEDORA-2026-8759cb31ea",
+    "type":"unspecified",
+    "severity":"None",
+    "nevra":"tzdata-2026f-1.fc43.noarch",
+    "buildtime":"2026-11-09 01:50:27"
+  },
+  {
+    "name":"FEDORA-2026-d4dc4970f3",
+    "type":"bugfix",
+    "severity":"None",
+    "nevra":"vim-data-2:9.2.1302-3.fc43.noarch",
+    "buildtime":"2026-11-27 01:16:22"
+  },
+  {
+    "name":"FEDORA-2026-d4dc4970f3",
+    "type":"bugfix",
+    "severity":"None",
+    "nevra":"vim-minimal-2:9.2.1302-3.fc43.x86_64",
+    "buildtime":"2026-11-27 01:16:22"
+  },
+  {
+    "name":"FEDORA-2026-b630871014",
+    "type":"security",
+    "severity":"Moderate",
+    "nevra":"zchunk-libs-1.5.5-1.fc43.x86_64",
+    "buildtime":"2026-11-11 01:23:57"
+  }
+]

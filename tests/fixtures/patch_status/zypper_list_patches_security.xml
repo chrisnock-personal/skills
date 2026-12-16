@@ -1,0 +1,12 @@
+<?xml version='1.0'?>
+<stream>
+<message type="info">Loading repository data...</message>
+<message type="info">Reading installed packages...</message>
+<update-status version="0.6">
+<update-list>
+<update kind="patch" name="openSUSE-SLE-15.6-2026-1001" edition="1" arch="noarch" status="needed" category="security" severity="important" pkgmanager="false" restart="false" interactive="false"><summary>Security update for openssl-3</summary><description>Example.</description><license/><source url="https://download.example.com/update" alias="repo-update"/></update>
+<update kind="patch" name="openSUSE-SLE-15.6-2026-1002" edition="1" arch="noarch" status="needed" category="security" severity="moderate" pkgmanager="false" restart="true" interactive="false"><summary>Security update for the Linux Kernel</summary><description>Example.</description><license/><source url="https://download.example.com/update" alias="repo-update"/></update>
+<update kind="patch" name="openSUSE-SLE-15.6-2026-1003" edition="1" arch="noarch" status="needed" category="recommended" severity="low" pkgmanager="false" restart="false" interactive="false"><summary>Recommended update for tzdata</summary><description>Example.</description><license/><source url="https://download.example.com/update" alias="repo-update"/></update>
+</update-list>
+</update-status>
+</stream>
