@@ -223,6 +223,32 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual([s["packets"] for s in res["calls"][0]["streams"]], [50, 50])
         self.assertIn("duplicate packet(s) dropped", out)
 
+    def test_loopback_copies_with_different_checksums_are_dropped(self):
+        # tcpdump -i any on loopback: the outgoing copy has no UDP checksum yet, the incoming one has.
+        def with_csum(fr):
+            b = bytearray(fr)
+            b[14 + 20 + 6:14 + 20 + 8] = b"\x71\x3d"
+            return bytes(b)
+        pk = call()
+        doubled = sorted(pk + [(t + 0.000157, with_csum(fr)) for t, fr in pk], key=lambda p: p[0])
+        code, out, res = self.run_on(doubled)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(res["duplicates"], len(pk))
+        self.assertEqual([s["packets"] for s in res["calls"][0]["streams"]], [50, 50])
+
+    def test_silent_callee_on_one_host_is_named(self):
+        # Caller and callee both on 127.0.0.1; the callee answers but sends no audio.
+        lo, cid = "127.0.0.1", "lo-1"
+        pk = [(1.0, frame(lo, 5060, lo, 5070, sip("INVITE sip:1003@lo SIP/2.0", cid, "1 INVITE", sdp(lo, 10000)))),
+              (1.5, frame(lo, 5070, lo, 5060, sip("SIP/2.0 200 OK", cid, "1 INVITE", sdp(lo, 12000)))),
+              (1.6, frame(lo, 5060, lo, 5070, sip("ACK sip:1003@lo SIP/2.0", cid, "1 ACK")))]
+        pk += rtp(2.0, lo, 10000, lo, 12000, ssrc=1)
+        pk.append((4.0, frame(lo, 5070, lo, 5060, sip("BYE sip:100@lo SIP/2.0", cid, "2 BYE", tags=("b", "a")))))
+        pk.append((4.01, frame(lo, 5060, lo, 5070, sip("SIP/2.0 200 OK", cid, "2 BYE", tags=("b", "a")))))
+        code, out, res = self.run_on(pk)
+        self.assertEqual(code, 1, out)
+        self.assertIn("the callee sent no RTP at all", " ".join(self.problems(res)))
+
     def test_proxy_capture_sees_each_hop_once(self):
         proxy = "192.168.1.30"
         cid = "call-1"

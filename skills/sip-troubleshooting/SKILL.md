@@ -35,7 +35,7 @@ Capture on the PBX/SBC or the phone's network, make one failing call, then stop.
 sudo tcpdump -i any -s 0 -w /tmp/call.pcap 'udp port 5060 or udp portrange 10000-20000'
 ```
 
-- `-i any` on a call between two programs on the same host captures each loopback packet twice. The checker drops exact duplicates seen within 50 ms and says how many.
+- `-i any` on a call between two programs on the same host captures each loopback packet twice. The checker drops copies seen within 50 ms that differ only in their checksums (filled in on the way in, not on the way out) and says how many.
 - Use the system's real RTP range. Asterisk/FreePBX default to 10000-20000, many phones and Cisco use 16384-32767. If unsure, capture `udp` only.
 - `sngrep` shows live SIP ladders in a terminal and can save a pcap.
 - If SIP runs over TLS (port 5061) the capture cannot be read. Use the PBX/SBC's own SIP debug logs instead (for example `asterisk -rx 'pjsip set logger on'`).

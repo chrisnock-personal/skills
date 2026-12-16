@@ -112,6 +112,22 @@ def ip_packet(linktype, fr):
     return None
 
 
+def dup_key(pkt):
+    """The IP packet with its IPv4 header checksum and UDP checksum zeroed. With checksum
+    offload, tcpdump -i any on loopback sees the outgoing copy before the checksum is filled
+    in and the incoming copy after, so the two copies differ only there."""
+    b = bytearray(pkt)
+    ver = b[0] >> 4 if b else 0
+    if ver == 4 and len(b) >= 20:
+        b[10:12] = b"\0\0"
+        ihl = (b[0] & 15) * 4
+        if b[9] == 17 and len(b) >= ihl + 8:
+            b[ihl + 6:ihl + 8] = b"\0\0"
+    elif ver == 6 and len(b) >= 48 and b[6] == 17:
+        b[46:48] = b"\0\0"
+    return bytes(b)
+
+
 def udp_of(pkt):
     """Return (src, sport, dst, dport, dscp, payload), 'frag' for a fragment, or None."""
     if not pkt:
@@ -240,7 +256,7 @@ def analyse(path):
                 old_t, old_h = order.popleft()
                 if recent.get(old_h) == old_t:
                     del recent[old_h]
-            h = hash(ipk)
+            h = hash(dup_key(ipk))
             if h in recent:
                 dups += 1
                 continue
@@ -488,7 +504,10 @@ def check_media(c, streams, used, add):
             if toward[side]:
                 continue
             addr = "%s:%s" % (c["sdp"][side]["ip"], c["sdp"][side]["port"])
-            if not any(s["src_ip"] in sides[other][0] for s in streams):
+            # RTP from the other side's address, not counting what goes to it: on one host
+            # (loopback, or caller and callee on the same box) both sides share the address.
+            to_other = {id(s) for s in toward[other]}
+            if not any(s["src_ip"] in sides[other][0] and id(s) not in to_other for s in streams):
                 add("problem", "One-way audio: the %s sent no RTP at all in this capture, so the %s "
                     "hears silence. Either its audio is blocked before the capture point, or it is "
                     "not sending (muted, or a system that only listens, such as an IVR waiting for "
