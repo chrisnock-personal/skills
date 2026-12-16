@@ -17,7 +17,7 @@ AI_ADDR='[^>]*\[bot\]@users\.noreply\.github\.com|noreply@anthropic\.com|noreply
 AI_ADDR+='|([0-9]+\+)?copilot@(users\.noreply\.)?github\.com|cursoragent@cursor\.com|noreply@aider\.chat'
 AI_ADDR+='|[^>]*@openbot\.local'
 # Tool names in a "Generated with ..." footer line.
-AI_TOOL='claude|opencode|codex|copilot|cursor|aider|chatgpt|gemini|devin|openbot'
+AI_TOOL='claude|anthropic|openai|opencode|codex|copilot|cursor|aider|chatgpt|gemini|devin|openbot'
 DRY=0 AUTHOR="" KEEP_BRANCH=0 IGNORE_CHECKS=0 EXTRA=""
 
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; cat <<'EOF'
@@ -60,10 +60,11 @@ done
 R=$1 N=$2
 [[ $R == */* && $N =~ ^[0-9]+$ ]] || { echo "expected OWNER/REPO NUMBER" >&2; exit 2; }
 
-IFS=$'\t' read -r state draft head base oid cross title < <(gh pr view -R "$R" "$N" \
-  --json state,isDraft,headRefName,baseRefName,headRefOid,isCrossRepository,title \
-  --jq '[.state, .isDraft, .headRefName, .baseRefName, .headRefOid, .isCrossRepository, .title] | @tsv') \
+IFS=$'\t' read -r state draft head base oid cross < <(gh pr view -R "$R" "$N" \
+  --json state,isDraft,headRefName,baseRefName,headRefOid,isCrossRepository \
+  --jq '[.state, .isDraft, .headRefName, .baseRefName, .headRefOid, .isCrossRepository] | @tsv') \
   || { echo "could not read $R#$N" >&2; exit 1; }
+title=$(gh pr view -R "$R" "$N" --json title --jq .title)  # read raw: @tsv escapes backslashes
 [ "$state" = OPEN ] || { echo "$R#$N is $state, not open" >&2; exit 1; }
 [ "$draft" = false ] || { echo "$R#$N is a draft" >&2; exit 1; }
 
@@ -102,10 +103,16 @@ fi
 args=(--squash --subject "$subject" --body "$body" --match-head-commit "$oid")
 [ -n "$AUTHOR" ] && args+=(--author-email "$AUTHOR")
 gh pr merge -R "$R" "$N" "${args[@]}"
+bad=0 stuck=""
 for d in $deps; do
-  gh pr edit -R "$R" "$d" --base "$base" >/dev/null && echo "retargeted #$d to $base"
+  if gh pr edit -R "$R" "$d" --base "$base" >/dev/null; then echo "retargeted #$d to $base"
+  else stuck+=" #$d"; fi
 done
-if [ "$KEEP_BRANCH" = 0 ] && [ "$cross" != true ]; then
+if [ -n "$stuck" ]; then  # deleting the branch now would close them
+  echo "WARNING: could not retarget stacked PR(s)$stuck onto $base, so branch $head was kept." \
+       "Retarget them, then delete the branch."
+  bad=1
+elif [ "$KEEP_BRANCH" = 0 ] && [ "$cross" != true ]; then
   if gh api -X DELETE "repos/$R/git/refs/heads/$head" >/dev/null 2>&1; then echo "deleted branch $head"
   else echo "branch $head not deleted (already gone, or protected)"; fi
 fi
@@ -113,10 +120,10 @@ fi
 sha=$(gh pr view -R "$R" "$N" --json mergeCommit --jq .mergeCommit.oid)
 msg=$(gh api "repos/$R/commits/$sha" --jq .commit.message)
 email=$(gh api "repos/$R/commits/$sha" --jq .commit.author.email)
-bad=0
 if [ -n "$AUTHOR" ] && [ "$email" != "$AUTHOR" ]; then echo "WARNING: merge commit author is $email, not $AUTHOR"; bad=1; fi
 if [ "$(printf '%s\n' "$msg" | clean_message "$EXTRA")" != "$(printf '%s\n' "$msg" | cat -s)" ]; then
   echo "WARNING: merge commit message still has a credit line that should have been removed"; bad=1
 fi
 [ "$bad" = 0 ] && echo "merged $R#$N as ${sha:0:7}, message clean"
+[ "$bad" = 0 ] || echo "merged $R#$N as ${sha:0:7}, with the warning(s) above"
 [ "$bad" = 0 ] || exit 4

@@ -143,6 +143,14 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(len(res["calls"][0]["streams"]), 2)
         self.assertIn("symmetric RTP", " ".join(self.notes(res)))
 
+    def test_nat_without_latching_is_still_a_problem(self):
+        # The PBX sends to the private SDP address, which can never arrive.
+        back = rtp(2.1, PBX, 10000, "192.168.0.20", 4000, ssrc=2)
+        code, out, res = self.run_on(call(caller=NAT_PUB, caller_sdp_ip="192.168.0.20", to_caller=False,
+                                          extra=back))
+        self.assertEqual(code, 1, out)
+        self.assertIn("private media address 192.168.0.20", " ".join(self.problems(res)))
+
     def test_failed_call_gets_a_hint(self):
         code, out, res = self.run_on(call(final="404 Not Found"))
         self.assertEqual(code, 1)

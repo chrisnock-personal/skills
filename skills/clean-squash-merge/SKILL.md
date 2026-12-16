@@ -46,7 +46,7 @@ bash scripts/clean_squash_merge.sh --author-email 12345+user@users.noreply.githu
 | 0 | Merged and verified, or dry run done |
 | 1 | Refused (closed, draft, checks failing or pending) or the merge failed |
 | 2 | Usage error |
-| 4 | Merged, but the commit author or message did not come out as intended |
+| 4 | Merged, but the commit author or message did not come out as intended, or a stacked PR could not be retargeted (the branch is then kept) |
 
 What it does, in order:
 
@@ -58,7 +58,7 @@ What it does, in order:
    - footer lines like "Generated with Claude Code" (the tool name right after "Generated with/by")
    - Only the address counts, so a human co-author called Claude or Devin, or at a domain like `precursor.io`, is kept. `Signed-off-by:` lines are kept.
 4. Squash-merges with subject `PR title (#N)`, keeping the branch for now. If GitHub refuses, nothing else has changed.
-5. Retargets open PRs based on this PR's branch onto its base, then deletes the branch. GitHub closes stacked PRs when their base branch is deleted, so the order matters. For a PR from a fork both steps are skipped.
+5. Retargets open PRs based on this PR's branch onto its base, then deletes the branch. GitHub closes stacked PRs when their base branch is deleted, so the order matters. If a retarget fails, the branch is kept and the script names the PRs to fix by hand. For a PR from a fork both steps are skipped.
 6. Reads the merge commit back from GitHub and checks the author email and message.
 
 To clean a message without merging (for a commit you are about to make):

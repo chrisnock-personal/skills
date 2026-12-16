@@ -453,7 +453,10 @@ def check_media(c, streams, used, add):
     for side in ("caller", "callee"):
         s = c["sdp"].get(side)
         if s:
-            sides[side] = ({s["ip"], c["sdp_sig"][side]}, s["port"], s)
+            sig = c["sdp_sig"][side]
+            # Behind NAT, RTP to the private SDP address never arrives: only the public side counts.
+            ips = {sig} if is_private(s["ip"]) and not is_private(sig) else {s["ip"], sig}
+            sides[side] = (ips, s["port"], s)
     toward = {side: [s for s in streams if s["dst_ip"] in ips and s["dport"] == port]
               for side, (ips, port, _) in sides.items()}
     for side, other in (("caller", "callee"), ("callee", "caller")):
