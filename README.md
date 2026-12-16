@@ -6,6 +6,7 @@ Skills for AI agents (Claude Code, Codex, Cursor and others that read the open [
 |---|---|
 | [sip-troubleshooting](skills/sip-troubleshooting/SKILL.md) | Diagnose failing or bad-sounding SIP/VoIP calls, and check a packet capture for NAT, one-way audio, codec, ACK, loss and jitter problems |
 | [clean-squash-merge](skills/clean-squash-merge/SKILL.md) | Squash-merge a GitHub PR safely, retarget stacked PRs, and keep AI/bot credit lines out of the commit message |
+| [safe-linux-patching](skills/safe-linux-patching/SKILL.md) | Check pending updates (security vs other, held packages) and reboot/restart needs on apt, dnf and zypper hosts, then plan and roll back patching safely; read-only report over SSH for many hosts |
 
 Skills that drive one of my tools live in that tool's repo, next to the code they describe:
 

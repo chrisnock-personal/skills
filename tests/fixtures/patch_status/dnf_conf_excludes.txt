@@ -1,0 +1,6 @@
+[main]
+gpgcheck=True
+installonly_limit=3
+exclude=kernel* postgresql*
+excludepkgs = nginx,
+  httpd
