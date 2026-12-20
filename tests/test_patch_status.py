@@ -144,8 +144,8 @@ class DnfParsing(unittest.TestCase):
             "dnf -q -C advisory": (0, '{"error": "unexpected"}'),
             "dnf -q -C updateinfo list --updates": (0, fx("dnf4_updateinfo_updates.txt")),
             "rpm -q": (0, ""),
-            "dnf -q -C versionlock": (0, ""),
-            "dnf -q -C needs-restarting": (0, ""),
+            "dnf -q versionlock": (0, ""),
+            "dnf -q needs-restarting": (0, ""),
         })
         rep = ps.collect(h)
         self.assertEqual(rep["counts"]["updates"], 18)
@@ -259,8 +259,8 @@ class Collect(unittest.TestCase):
             "dnf -q -C advisory": (2, "No such command: advisory."),
             "dnf -q -C updateinfo list --updates": (0, fx("dnf4_updateinfo_updates.txt")),
             "rpm -q": (0, "openssl.x86_64 1:3.5.1-7.el9_9\ncurl-minimal.x86_64 0:7.76.1-44.el9_9\n"),
-            "dnf -q -C versionlock": (2, "No such command: versionlock."),
-            "dnf -q -C needs-restarting": (1, "No such command: needs-restarting."),
+            "dnf -q versionlock": (2, "No such command: versionlock."),
+            "dnf -q needs-restarting": (1, "No such command: needs-restarting."),
         }, files={"/etc/dnf/dnf.conf": fx("dnf_conf_excludes.txt"),
                   "/etc/yum.repos.d/extra.repo": "[extra]\nexclude=java-*\n"}, root=False)
         rep = ps.collect(h)
@@ -281,14 +281,49 @@ class Collect(unittest.TestCase):
             "dnf -q -C check-upgrade": (100, fx("dnf5_check_upgrade.txt")),
             "dnf -q -C advisory": (0, fx("dnf5_advisory_updates.json")),
             "rpm -q": (0, ""),
-            "dnf -q -C versionlock": (0, ""),
-            "dnf -q -C needs-restarting -r": (1, "Core libraries or services have been updated since boot-up:\n  * glibc\n"),
-            "dnf -q -C needs-restarting -s": (0, "sshd.service\n"),
+            "dnf -q versionlock": (0, ""),
+            "dnf -q needs-restarting -r": (1, "Core libraries or services have been updated since boot-up:\n  * glibc\n"),
+            "dnf -q needs-restarting -s": (0, "sshd.service\n"),
         })
         rep = ps.collect(h)
         self.assertGreater(rep["counts"]["security"], 0)
         self.assertTrue(rep["reboot"]["required"])
         self.assertEqual(rep["services_to_restart"], ["sshd.service"])
+        assert_read_only(self, h)
+
+    def test_dnf_no_cache_for_reboot_check_is_unknown_not_reboot(self):
+        # Reviewer repro on Fedora 45, normal user with no dnf cache: needs-restarting -r exits 1
+        # with the cache error, which must not be read as "reboot needed".
+        cache_err = 'Cache-only enabled but no cache for repository "fedora"'
+        h = FakeHost(FEDORA, ["dnf"], {
+            "dnf -q -C check-upgrade": (100, fx("dnf5_check_upgrade.txt")),
+            "dnf -q -C advisory": (0, fx("dnf5_advisory_updates.json")),
+            "rpm -q": (0, ""),
+            "dnf -q versionlock": (0, ""),
+            "dnf -q needs-restarting -r": (1, cache_err + "\n"),
+            "dnf -q needs-restarting -s": (1, cache_err + "\n"),
+        })
+        rep = ps.collect(h)
+        self.assertNotEqual(rep["reboot"]["required"], True)
+        self.assertEqual(rep["reboot"]["reasons"], [])
+        w = " ".join(rep["warnings"])
+        self.assertIn("could not check reboot status", w)
+        self.assertIn("services not checked", w)
+        self.assertEqual(ps.exit_code(rep), 1)  # unknown reboot state is attention, not an all clear
+        assert_read_only(self, h)
+
+    def test_dnf_versionlock_no_cache_warns_holds_not_checked(self):
+        cache_err = 'Cache-only enabled but no cache for repository "fedora"'
+        h = FakeHost(FEDORA, ["dnf"], {
+            "dnf -q -C check-upgrade": (100, fx("dnf5_check_upgrade.txt")),
+            "dnf -q -C advisory": (0, fx("dnf5_advisory_updates.json")),
+            "rpm -q": (0, ""),
+            "dnf -q versionlock": (1, cache_err + "\n"),
+            "dnf -q needs-restarting": (0, ""),
+        })
+        rep = ps.collect(h)
+        self.assertEqual(rep["held"], [])
+        self.assertIn("held packages not checked", " ".join(rep["warnings"]))
         assert_read_only(self, h)
 
     def test_dnf_without_cache_cannot_check(self):
@@ -299,8 +334,8 @@ class Collect(unittest.TestCase):
 
     def test_refresh_is_opt_in(self):
         cmds = {"dnf -q makecache": (0, ""), "dnf -q check-upgrade": (0, ""),
-                "dnf -q advisory": (0, "[]"), "dnf -q -C versionlock": (0, ""),
-                "dnf -q -C needs-restarting": (0, "")}
+                "dnf -q advisory": (0, "[]"), "dnf -q versionlock": (0, ""),
+                "dnf -q needs-restarting": (0, "")}
         h = FakeHost(FEDORA, ["dnf"], cmds)
         ps.collect(h, refresh=True)
         self.assertIn(["dnf", "-q", "makecache"], h.calls)

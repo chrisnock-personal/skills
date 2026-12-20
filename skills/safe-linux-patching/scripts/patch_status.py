@@ -293,6 +293,9 @@ def parse_dnf_excludes(text):
     return out
 
 
+CACHE_ONLY = "Cache-only enabled but no cache"
+
+
 def check_dnf(host, rep, refresh):
     base = ["dnf", "-q"] + ([] if refresh else ["-C"])
     if refresh:
@@ -328,17 +331,25 @@ def check_dnf(host, rep, refresh):
     held = []
     for conf in ["/etc/dnf/dnf.conf"] + sorted(host.glob("/etc/yum.repos.d/*.repo")):
         held += ["exclude:" + x for x in parse_dnf_excludes(host.read(conf))]
-    rc, out = host.run(["dnf", "-q", "-C", "versionlock", "list"])
+    # versionlock and needs-restarting run without -C: a normal user has no dnf cache,
+    # and -C turns that into an error that looks like "reboot needed".
+    rc, out = host.run(["dnf", "-q", "versionlock", "list"])
     if rc == 0:
         held += ["versionlock:" + l.strip() for l in out.splitlines()
                  if l.strip() and not l.startswith("#") and "=" not in l]
+    elif "No such command" not in out:
+        rep["warnings"].append("dnf versionlock list failed: held packages not checked")
     rep["held"] = held
-    rc, out = host.run(["dnf", "-q", "-C", "needs-restarting", "-r"])
+    rc, out = host.run(["dnf", "-q", "needs-restarting", "-r"])
     if rc in (0, 1) and "No such command" not in out:
-        rep["reboot"]["required"] = rep["reboot"]["required"] or rc == 1
-        if rc == 1:
-            rep["reboot"]["reasons"].append("dnf needs-restarting -r: " + " ".join(out.split())[:200])
-        rc, out = host.run(["dnf", "-q", "-C", "needs-restarting", "-s"])
+        if rc == 1 and CACHE_ONLY in out:
+            # The cache error is rc 1 too: it says nothing about reboots.
+            rep["warnings"].append("dnf needs-restarting -r could not check reboot status: " + " ".join(out.split())[:200])
+        else:
+            rep["reboot"]["required"] = rep["reboot"]["required"] or rc == 1
+            if rc == 1:
+                rep["reboot"]["reasons"].append("dnf needs-restarting -r: " + " ".join(out.split())[:200])
+        rc, out = host.run(["dnf", "-q", "needs-restarting", "-s"])
         if rc == 0:
             rep["services_to_restart"] = [l.strip() for l in out.splitlines() if l.strip()]
         else:
