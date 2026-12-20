@@ -241,8 +241,15 @@ def parse_dnf_check_upgrade(text):
 
 
 def parse_dnf5_advisories(text):
+    data = json.loads(text or "[]")
+    if not isinstance(data, list):
+        # An object (e.g. an error payload) is not advisory data: raise so the
+        # caller can fall back to updateinfo instead of crashing.
+        raise ValueError("dnf5 advisory JSON is not a list")
     out = {}
-    for a in json.loads(text or "[]"):
+    for a in data:
+        if not isinstance(a, dict):
+            raise ValueError("dnf5 advisory entry is not an object")
         name, arch, _ = split_nevra(a.get("nevra", ""))
         _merge_adv(out, (name, arch), a.get("type", ""), a.get("severity", ""), a.get("name", ""))
     return out
@@ -286,6 +293,9 @@ def parse_dnf_excludes(text):
     return out
 
 
+CACHE_ONLY = "Cache-only enabled but no cache"
+
+
 def check_dnf(host, rep, refresh):
     base = ["dnf", "-q"] + ([] if refresh else ["-C"])
     if refresh:
@@ -321,16 +331,24 @@ def check_dnf(host, rep, refresh):
     held = []
     for conf in ["/etc/dnf/dnf.conf"] + sorted(host.glob("/etc/yum.repos.d/*.repo")):
         held += ["exclude:" + x for x in parse_dnf_excludes(host.read(conf))]
+    # versionlock and needs-restarting run without -C: a normal user has no dnf cache,
+    # and -C turns that into an error that looks like "reboot needed".
     rc, out = host.run(["dnf", "-q", "versionlock", "list"])
     if rc == 0:
         held += ["versionlock:" + l.strip() for l in out.splitlines()
                  if l.strip() and not l.startswith("#") and "=" not in l]
+    elif "No such command" not in out:
+        rep["warnings"].append("dnf versionlock list failed: held packages not checked")
     rep["held"] = held
     rc, out = host.run(["dnf", "-q", "needs-restarting", "-r"])
     if rc in (0, 1) and "No such command" not in out:
-        rep["reboot"]["required"] = rep["reboot"]["required"] or rc == 1
-        if rc == 1:
-            rep["reboot"]["reasons"].append("dnf needs-restarting -r: " + " ".join(out.split())[:200])
+        if rc == 1 and CACHE_ONLY in out:
+            # The cache error is rc 1 too: it says nothing about reboots.
+            rep["warnings"].append("dnf needs-restarting -r could not check reboot status: " + " ".join(out.split())[:200])
+        else:
+            rep["reboot"]["required"] = rep["reboot"]["required"] or rc == 1
+            if rc == 1:
+                rep["reboot"]["reasons"].append("dnf needs-restarting -r: " + " ".join(out.split())[:200])
         rc, out = host.run(["dnf", "-q", "needs-restarting", "-s"])
         if rc == 0:
             rep["services_to_restart"] = [l.strip() for l in out.splitlines() if l.strip()]
