@@ -20,7 +20,8 @@ import sys
 IP_ICMP_HEADERS = 28          # 20-byte IPv4 header + 8-byte ICMP header
 TCP_IP_HEADERS = 40           # 20-byte IPv4 header + 20-byte TCP header, no options
 MIN_MTU, MAX_MTU = 576, 9000
-TARGET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-]{0,252}$")
+TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]{0,252}\Z")  # \Z: "$" would accept a trailing newline
+SILENT_RETRIES = 2            # a lost reply is retried before a size is called a black hole
 # Typical overhead added by encapsulation over an IPv4 underlay (bytes).
 OVERHEAD = {"wg": 60, "vxlan": 50, "gre": 24, "ipip": 20, "sit": 20}
 OVERLAY_PREFIXES = ("wg", "vxlan", "gre", "ipip", "sit", "ip6tnl", "tun", "tap", "flannel",
@@ -73,6 +74,10 @@ def search(probe, max_payload):
 
     def check(size):
         kind, mtu = probe(size)
+        for _ in range(SILENT_RETRIES):
+            if kind != "silent":
+                break
+            kind, mtu = probe(size)
         if kind == "icmp_too_big" and mtu:
             seen["icmp_mtu"] = mtu if seen["icmp_mtu"] is None else min(seen["icmp_mtu"], mtu)
         if kind == "local_too_big":
@@ -146,9 +151,14 @@ def _phys_underlay(mtus, default_iface):
 
 
 def local_checks(sys_net, proc_route):
-    mtus = interface_mtus(sys_net)
-    underlay = default_route_iface(proc_route)
     findings = []
+    try:
+        mtus = interface_mtus(sys_net)
+    except OSError as exc:
+        mtus = {}
+        findings.append((NOTE, "could not read interface MTUs from %s (%s): local MTU checks skipped"
+                         % (sys_net, exc.strerror or exc)))
+    underlay = default_route_iface(proc_route)
     base = mtus.get(underlay) if underlay else None
     phys_iface, phys_mtu = _phys_underlay(mtus, underlay)
     for name, mtu in mtus.items():
