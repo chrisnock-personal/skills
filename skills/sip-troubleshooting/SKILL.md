@@ -58,7 +58,7 @@ For each call it prints the message ladder, the result (answered, failed with a 
 | 0 | No problems found |
 | 1 | At least one PROBLEM finding |
 | 2 | Usage error |
-| 3 | File is not a readable pcap/pcapng |
+| 3 | File is not a readable pcap/pcapng, or nothing was fully checked (no SIP over UDP decoded, fragmented or SIP-over-TCP packets skipped) |
 
 What it flags:
 

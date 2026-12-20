@@ -36,6 +36,8 @@ HINTS = {  # likely cause of a final failure response
 }
 LOSS_PCT, JITTER_MS, GAP_S, MIN_STREAM, DUP_S = 1.0, 30.0, 2.0, 10, 0.05
 SIP_START = re.compile(rb"^(?:[A-Z]+ \S+ SIP/2\.0\r?\n|SIP/2\.0 \d{3} )")
+SIP_PORTS = (5060, 5061)
+TIMER_B_S = 32  # RFC 3261 Timer B (64 x T1): an INVITE with no response at all for this long has failed
 
 
 # ---------- capture files
@@ -62,8 +64,12 @@ def _pcap(data):
     while off + 16 <= len(data):
         sec, frac, incl, _ = struct.unpack(end + "IIII", data[off:off + 16])
         off += 16
+        if off + incl > len(data):
+            raise ValueError("capture is truncated")
         yield sec + frac / div, linktype, data[off:off + incl]
         off += incl
+    if off != len(data):
+        raise ValueError("capture is truncated")
 
 
 def _pcapng(data):
@@ -74,7 +80,7 @@ def _pcapng(data):
             ifaces = []
         btype, blen = struct.unpack(end + "II", data[off:off + 8])
         if blen < 12 or off + blen > len(data):
-            break
+            raise ValueError("capture is truncated or damaged")
         body = data[off + 8:off + blen - 4]
         if btype == 1:  # interface description
             div, opt = 1e6, 8
@@ -82,6 +88,8 @@ def _pcapng(data):
                 code, ln = struct.unpack(end + "HH", body[opt:opt + 4])
                 if code == 0:
                     break
+                if opt + 4 + ln > len(body):
+                    raise ValueError("capture is damaged: interface option runs past its block")
                 if code == 9 and ln:  # if_tsresol
                     v = body[opt + 4]
                     div = float(2 ** (v & 0x7F)) if v & 0x80 else float(10 ** v)
@@ -92,6 +100,8 @@ def _pcapng(data):
             if iid < len(ifaces):
                 yield ((hi << 32) | lo) / ifaces[iid][1], ifaces[iid][0], body[20:20 + cap]
         off += blen
+    if off != len(data):
+        raise ValueError("capture is truncated or damaged")
 
 
 def ip_packet(linktype, fr):
@@ -134,6 +144,17 @@ def dup_key(pkt):
         if b[6] == 17 and len(b) >= 48:
             b[46:48] = b"\0\0"
     return bytes(b)
+
+
+def is_sip_tcp(pkt):
+    """True for an IPv4 TCP packet on a SIP port (not decoded here)."""
+    if not pkt or pkt[0] >> 4 != 4 or len(pkt) < 20 or pkt[9] != 6:
+        return False
+    seg = pkt[(pkt[0] & 15) * 4:]
+    if len(seg) < 4:
+        return False
+    sport, dport = struct.unpack(">HH", seg[:4])
+    return sport in SIP_PORTS or dport in SIP_PORTS
 
 
 def udp_of(pkt):
@@ -253,6 +274,7 @@ def codec_name(pt, sdp):
 # ---------- analysis
 def analyse(path):
     msgs, rtp, frags, total, first_t, last_t = [], defaultdict(list), 0, 0, None, None
+    tcp_sip = 0
     recent, order, dups = {}, deque(), 0
     for t, lt, fr in read_packets(path):
         total += 1
@@ -275,6 +297,7 @@ def analyse(path):
             frags += 1
             continue
         if not u:
+            tcp_sip += is_sip_tcp(ipk)
             continue
         src, sport, dst, dport, dscp, pl = u
         sip = parse_sip(pl)
@@ -292,7 +315,8 @@ def analyse(path):
         if (key[2], key[3]) in endpoints or (key[0], key[1]) in endpoints or len(pkts) >= MIN_STREAM:
             streams.append(stream_stats(key, pkts))
     result = {"file": path, "packets": total, "start": first_t, "end": last_t,
-              "fragments": frags, "duplicates": dups, "calls": calls, "registrations": regs, "streams": streams}
+              "fragments": frags, "duplicates": dups, "calls": calls, "registrations": regs, "streams": streams,
+              "sip_messages": len(msgs), "tcp_sip": tcp_sip}
     attach_media(result)
     return result
 
@@ -426,9 +450,12 @@ def attach_media(res):
                 add("problem", "Media profile mismatch: caller offers %s, callee answers %s "
                     "(SRTP on one side only)." % (a, b))
         if c["final"] is None and not c["cancelled"]:
-            if c["invites"] > 1 and not c["replies"]:
-                add("problem", "INVITE sent %d times with no reply: it is not reaching the far end or "
-                    "the reply is blocked (firewall, wrong IP/port, DNS, routing)." % c["invites"])
+            waited = (res["end"] or 0) - c["ladder"][0]["t"]
+            if not c["replies"] and (c["invites"] > 1 or waited >= TIMER_B_S):
+                what = ("INVITE sent %d times with no reply" % c["invites"] if c["invites"] > 1
+                        else "INVITE got no reply in %.0f s (RFC 3261 Timer B is %d s)" % (waited, TIMER_B_S))
+                add("problem", what + ": it is not reaching the far end or the reply is blocked "
+                    "(firewall, wrong IP/port, DNS, routing).")
             else:
                 add("note", "No final response in the capture (call still setting up, or the "
                     "capture is incomplete).")
@@ -624,7 +651,20 @@ def main(argv=None):
         print(json.dumps(res, indent=2, default=str))
     else:
         print_report(res, args.brief)
-    return 1 if any(f["severity"] == "problem" for c in res["calls"] for f in c["findings"]) else 0
+    if any(f["severity"] == "problem" for c in res["calls"] for f in c["findings"]):
+        return 1
+    why = []
+    if not res["sip_messages"]:
+        why.append("no SIP over UDP was decoded")
+    if res["fragments"]:
+        why.append("%d fragmented UDP packet(s) were skipped" % res["fragments"])
+    if res["tcp_sip"]:
+        why.append("%d SIP-over-TCP packet(s) were not decoded" % res["tcp_sip"])
+    if why:
+        print("sip_pcap_check: not fully checked (%s); this is not a clean result" % "; ".join(why),
+              file=sys.stderr)
+        return 3
+    return 0
 
 
 if __name__ == "__main__":

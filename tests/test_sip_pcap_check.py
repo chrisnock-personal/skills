@@ -343,5 +343,83 @@ class CheckerTests(unittest.TestCase):
             self.assertEqual(chk.main([path]), 3)
 
 
+def tcp_frame(src, sport, dst, dport, payload):
+    seg = struct.pack(">HHIIBBHHH", sport, dport, 1, 0, 5 << 4, 0x18, 65535, 0, 0) + payload
+    ip = struct.pack(">BBHHHBBH4s4s", 0x45, 0, 20 + len(seg), 1, 0, 64, 6, 0,
+                     ipaddress.ip_address(src).packed, ipaddress.ip_address(dst).packed)
+    return b"\x00" * 12 + b"\x08\x00" + ip + seg
+
+
+class UncheckableCaptureTests(unittest.TestCase):
+    """Issue #18: a capture the checker could not fully read must not exit 0."""
+
+    def run_main(self, pkts, ng=False, mutate=None):
+        fd, path = tempfile.mkstemp(suffix=".pcapng" if ng else ".pcap")
+        os.close(fd)
+        self.addCleanup(os.remove, path)
+        (write_pcapng if ng else write_pcap)(path, pkts)
+        if mutate:
+            mutate(path)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = chk.main([path])
+            except Exception as exc:  # a traceback is a failure here
+                code = "raised %s" % type(exc).__name__
+        return code
+
+    def test_empty_capture_is_not_a_clean_result(self):
+        self.assertEqual(self.run_main([]), 3)
+
+    def test_sip_over_tcp_is_not_a_clean_result(self):
+        inv = sip("INVITE sip:200@example.test SIP/2.0", "t1", "1 INVITE", sdp(PHONE, 4000))
+        self.assertEqual(self.run_main([(1.0, tcp_frame(PHONE, 5060, PBX, 5060, inv))]), 3)
+
+    def test_fragmented_invite_is_not_a_clean_result(self):
+        inv = sip("INVITE sip:200@example.test SIP/2.0", "f1", "1 INVITE", sdp(PHONE, 4000))
+        self.assertEqual(self.run_main([(1.0, frame(PHONE, 5060, PBX, 5060, inv, flags=0x2000))]), 3)
+
+    def test_unanswered_invite_with_no_reply_for_32_seconds_is_a_problem(self):
+        inv = sip("INVITE sip:200@example.test SIP/2.0", "u1", "1 INVITE", sdp(PHONE, 4000))
+        pk = [(1.0, frame(PHONE, 5060, PBX, 5060, inv)), (41.0, frame(PHONE, 7, PBX, 7, b"x" * 20))]
+        self.assertEqual(self.run_main(pk), 1)
+
+    def test_unanswered_invite_in_a_short_capture_is_only_a_note(self):
+        inv = sip("INVITE sip:200@example.test SIP/2.0", "u2", "1 INVITE", sdp(PHONE, 4000))
+        pk = [(1.0, frame(PHONE, 5060, PBX, 5060, inv)), (5.0, frame(PHONE, 7, PBX, 7, b"x" * 20))]
+        self.assertEqual(self.run_main(pk), 0)
+
+    def test_truncated_pcap_is_rejected(self):
+        good = [(1.0, frame(PHONE, 5060, PBX, 5060, sip("OPTIONS sip:x SIP/2.0", "p", "1 OPTIONS"))),
+                (2.0, frame(PHONE, 7, PBX, 7, b"x" * 40))]
+        self.assertEqual(self.run_main(good, mutate=lambda p: _cut(p, 10)), 3)
+
+    def test_truncated_pcapng_is_rejected(self):
+        good = [(1.0, frame(PHONE, 5060, PBX, 5060, sip("OPTIONS sip:x SIP/2.0", "n", "1 OPTIONS"))),
+                (2.0, frame(PHONE, 7, PBX, 7, b"x" * 40))]
+        self.assertEqual(self.run_main(good, ng=True, mutate=lambda p: _cut(p, 10)), 3)
+
+    def test_pcapng_tsresol_option_without_value_is_exit_3(self):
+        def ng_block(btype, body):
+            n = 12 + len(body)
+            return struct.pack("<II", btype, n) + body + struct.pack("<I", n)
+        shb = ng_block(0x0A0D0D0A, struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1))
+        idb = ng_block(1, struct.pack("<HHI", 1, 0, 65535) + struct.pack("<HH", 9, 1))
+        fd, path = tempfile.mkstemp(suffix=".pcapng")
+        os.close(fd)
+        self.addCleanup(os.remove, path)
+        with open(path, "wb") as fh:
+            fh.write(shb + idb)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(chk.main([path]), 3)
+
+
+def _cut(path, n):
+    with open(path, "rb") as fh:
+        data = fh.read()
+    with open(path, "wb") as fh:
+        fh.write(data[:-n])
+
+
 if __name__ == "__main__":
     unittest.main()
