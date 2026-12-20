@@ -4,6 +4,7 @@ Supports block mappings and lists, quoted and plain scalars, flow [lists] and {m
 | and > block text, and comments. Scalars stay strings. Anchors, aliases and tags are refused.
 """
 import json
+import re
 
 
 class YamlError(ValueError):
@@ -33,6 +34,14 @@ def _split_key(s):
     return None if i < 0 else (_unquote(s[:i].strip()), s[i + 1:].strip())
 
 
+def _escaped(s, j, start):
+    """True when the quote at s[j] is preceded by an odd number of backslashes."""
+    n = 0
+    while j - 1 - n >= start and s[j - 1 - n] == "\\":
+        n += 1
+    return n % 2 == 1
+
+
 def _unquote(s):
     if s in ("True", "TRUE", "False", "FALSE"):
         return s.lower()
@@ -58,8 +67,11 @@ def _flow(s, i, key=False):
             j = s.find(c, j)
             if j < 0:
                 raise YamlError("unclosed quote: " + s)
-            if (c == "'" and s[j + 1:j + 2] == "'") or (c == '"' and s[j - 1] == "\\"):
-                j += 2 if c == "'" else 1
+            if c == "'" and s[j + 1:j + 2] == "'":
+                j += 2
+                continue
+            if c == '"' and _escaped(s, j, i + 1):
+                j += 1
                 continue
             return _unquote(s[i:j + 1]), j + 1
     if c in "[{":
@@ -81,6 +93,8 @@ def _flow(s, i, key=False):
                 i += 1
             if s[i:i + 1] != ":":
                 raise YamlError("expected ':' in " + s)
+            if k in out:
+                raise YamlError("duplicate key %r in %s" % (k, s))
             out[k], i = _flow(s, i + 1)
     j = i
     while j < len(s) and s[j] not in ",]}" and not (key and s[j] == ":"):
@@ -94,7 +108,8 @@ def _is_item(t):
 
 class _Yaml:
     def __init__(self, text):
-        self.raw = text.replace("\t", "    ").splitlines()
+        # Only leading tabs are expanded: a tab inside a script or a quoted value is content.
+        self.raw = [re.sub(r"^\t+", lambda m: "    " * len(m.group()), ln) for ln in text.splitlines()]
         self.i = 0
 
     def peek(self):
@@ -143,6 +158,8 @@ class _Yaml:
                 raise YamlError("line %d: expected 'key: value'" % (self.i + 1))
             self.i += 1
             k, v = kv
+            if k in out:
+                raise YamlError("line %d: duplicate key %r" % (self.i, k))
             if v:
                 out[k] = self.value(v, ind)
                 continue
@@ -180,8 +197,19 @@ class _Yaml:
 
 
 def load_yaml(text):
+    seen = False  # content seen: a later "---" at column 0 starts a second document
+    for ln in text.splitlines():
+        if ln.startswith("---") and (ln == "---" or ln[3] in " \t"):
+            if seen:
+                raise YamlError("more than one YAML document in the file")
+            continue
+        if _strip_comment(ln).strip() not in ("", "..."):
+            seen = True
     y = _Yaml(text)
-    doc = y.block(0)
-    if y.peek():
-        raise YamlError("line %d: could not parse" % (y.i + 1))
+    try:
+        doc = y.block(0)
+        if y.peek():
+            raise YamlError("line %d: could not parse" % (y.i + 1))
+    except RecursionError:
+        raise YamlError("the file is nested too deeply")
     return doc
