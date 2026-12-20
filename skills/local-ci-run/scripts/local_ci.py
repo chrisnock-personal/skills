@@ -59,6 +59,27 @@ SUDO_SHIM = ('command -v sudo >/dev/null || { printf \'#!/bin/sh\\nwhile [ "${1#
 RUNNER = ('grep -q "^[^:]*:[^:]*:1001:" /etc/passwd || echo "runner:x:1001:1001::/tmp/runner:/bin/sh" >> /etc/passwd; '
           '[ -d /etc/sudoers.d ] && echo "#1001 ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/local-ci; command -v sudo')
 NONROOT = 'mkdir -p "$HOME"; export PATH="$HOME/.local/bin:$PATH"; '
+def gh_number(x):
+    """GitHub's conversion for a comparison of unlike types: true=1, false=0, '' and null=0, other text=NaN."""
+    if isinstance(x, bool):
+        return 1.0 if x else 0.0
+    if x is None or x == "":
+        return 0.0
+    if isinstance(x, (int, float)):
+        return float(x)
+    try:
+        return float(str(x).strip())
+    except ValueError:
+        return float("nan")
+
+
+def gh_equal(a, b):
+    """Two strings compare ignoring case. Any other mix compares as numbers, so 'true' == true is false (NaN)."""
+    if isinstance(a, str) and isinstance(b, str):
+        return a.lower() == b.lower()
+    return gh_number(a) == gh_number(b)
+
+
 TOK = re.compile(r"\s*(?:'((?:[^']|'')*)'|(==|!=|&&|\|\||!|\(|\))|([A-Za-z_][\w.-]*)(\(\))?)")
 STATUS = {"success": lambda f, ok: not f and ok, "always": lambda f, ok: True,
           "failure": lambda f, ok: f, "cancelled": lambda f, ok: False}
@@ -138,7 +159,7 @@ def cond(expr, known, failed=False, all_pass=True):
         v = unary()
         while nxt() in ("==", "!="):
             op, w = nxt(True), unary()
-            v = (str(v).lower() == str(w).lower()) == (op == "==")
+            v = gh_equal(v, w) == (op == "==")
         return v
 
     def both():

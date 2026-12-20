@@ -63,7 +63,7 @@ For each call it shows the telephone-event payload types each side declared in i
 | 0 | No problems found |
 | 1 | At least one PROBLEM finding |
 | 2 | Usage error |
-| 3 | File is not a readable pcap/pcapng |
+| 3 | File is not a readable pcap/pcapng, or nothing was fully checked (no SIP over UDP decoded, fragmented or SIP-over-TCP packets skipped) |
 
 ## What the findings mean
 
