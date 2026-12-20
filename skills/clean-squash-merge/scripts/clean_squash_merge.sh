@@ -41,7 +41,16 @@ clean_message() {
     | cat -s || true
 }
 
-if [ "${1:-}" = "--filter" ]; then clean_message "${2:-}"; exit 0; fi
+# An invalid --strip regex makes grep fail; clean_message() must not then return an
+# empty message, so check the pattern before anything is read or merged.
+check_strip() {
+  local rc=0
+  [ -n "$1" ] || return 0
+  printf '' | grep -E -- "$1" >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -gt 1 ]; then echo "invalid --strip regex: $1" >&2; exit 2; fi
+}
+
+if [ "${1:-}" = "--filter" ]; then check_strip "${2:-}"; clean_message "${2:-}"; exit 0; fi
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -59,6 +68,7 @@ done
 [ $# -eq 2 ] || { usage >&2; exit 2; }
 R=$1 N=$2
 [[ $R == */* && $N =~ ^[0-9]+$ ]] || { echo "expected OWNER/REPO NUMBER" >&2; exit 2; }
+check_strip "$EXTRA"
 
 IFS=$'\t' read -r state draft head base oid cross < <(gh pr view -R "$R" "$N" \
   --json state,isDraft,headRefName,baseRefName,headRefOid,isCrossRepository \

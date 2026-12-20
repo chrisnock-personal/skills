@@ -107,7 +107,9 @@ class AptParsing(unittest.TestCase):
         self.assertEqual(svcs, ["cron.service", "ssh.service"])
         self.assertEqual(kv["NEEDRESTART-KEXP"], "6.8.0-45-generic")
         self.assertFalse(ps.parse_needrestart(fx("needrestart_batch_ok.txt"))[0])
-        self.assertFalse(ps.parse_needrestart("NEEDRESTART-KSTA: 0\n")[0])
+        self.assertFalse(ps.parse_needrestart("NEEDRESTART-KSTA: 1\n")[0])
+        # needrestart's README: KSTA 0 means "unknown or failed to detect", never "no reboot".
+        self.assertIsNone(ps.parse_needrestart("NEEDRESTART-KSTA: 0\n")[0])
         self.assertIsNone(ps.parse_needrestart("NEEDRESTART-VER: 3.6\n")[0])
 
 

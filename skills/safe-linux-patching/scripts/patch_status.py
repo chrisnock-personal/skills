@@ -166,7 +166,9 @@ def parse_needrestart(text):
         else:
             kv[k] = v
     ksta = kv.get("NEEDRESTART-KSTA")
-    reboot = None if ksta not in ("0", "1", "2", "3") else ksta in ("2", "3")
+    # needrestart: 0 = unknown or failed to detect, 1 = no pending upgrade,
+    # 2 = ABI-compatible upgrade pending, 3 = version upgrade pending.
+    reboot = {"1": False, "2": True, "3": True}.get(ksta)
     return reboot, services, kv
 
 
