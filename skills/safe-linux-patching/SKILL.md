@@ -52,7 +52,7 @@ Without the script, the same checks by hand:
 | Pending updates | `apt-get -s upgrade` (simulation) | `dnf check-upgrade` (exit 100 = updates) | `zypper list-updates` |
 | Security only | lines from a `*-security` pocket | `dnf updateinfo list --updates` (dnf4), `dnf advisory list --updates` (dnf5) | `zypper list-patches --category security` |
 | Held/locked | `apt-mark showhold` | `exclude=` in `/etc/dnf/dnf.conf` and `.repo` files, `dnf versionlock list` | `zypper locks` |
-| Reboot needed | `/var/run/reboot-required` (+ `.pkgs`), `needrestart -b` (`KSTA` 2 or 3 = yes, 0 or 1 = no) | `dnf needs-restarting -r` (exit 1 = yes) | `zypper needs-rebooting` (exit 102 = yes) |
+| Reboot needed | `/var/run/reboot-required` (+ `.pkgs`), `needrestart -b` (`KSTA` 2 or 3 = yes, 1 = no, 0 = unknown) | `dnf needs-restarting -r` (exit 1 = yes) | `zypper needs-rebooting` (exit 102 = yes) |
 | Services to restart | `needrestart -b` (`NEEDRESTART-SVC`) | `dnf needs-restarting -s` | `zypper ps -s` |
 
 Points that trip people up:
