@@ -61,6 +61,12 @@ RUNNER = ('grep -q "^[^:]*:[^:]*:1001:" /etc/passwd || echo "runner:x:1001:1001:
 NONROOT = 'mkdir -p "$HOME"; export PATH="$HOME/.local/bin:$PATH"; '
 TOK = re.compile(r"\s*(?:'((?:[^']|'')*)'|(==|!=|&&|\|\||!|\(|\))|([A-Za-z_][\w.-]*)(\(\))?)")
 STATUS = {"success": lambda f: not f, "always": lambda f: True, "failure": lambda f: f, "cancelled": lambda f: False}
+STATUS_CALL = re.compile(r"\b(?:success|always|failure|cancelled)\s*\(")
+
+
+def has_status(expr):
+    """True when an if: expression uses a status function, which needs the job results first."""
+    return bool(expr is not None and STATUS_CALL.search(str(expr)))
 WRAP = {"default": 'if command -v bash >/dev/null 2>&1; then exec bash -e -c "$LOCAL_CI_SCRIPT";'
                    ' else exec sh -e -c "$LOCAL_CI_SCRIPT"; fi',
         "bash": 'exec bash --noprofile --norc -eo pipefail -c "$LOCAL_CI_SCRIPT"',
@@ -196,6 +202,9 @@ def plan_job(jid, job, wf, combo, images, known):
         p["blocked"] = "needs a %s runner" % ("Windows" if "windows" in runs_on else "macOS")
     elif "uses" in job:
         p["blocked"] = "calls a reusable workflow (%s)" % job["uses"]
+    elif has_status(job.get("if")):
+        # failure()/always() depend on the needs' results: decide after they run.
+        p["if"], p["known"] = job.get("if"), known
     elif cond(job.get("if"), known) is None:
         p["blocked"] = "job condition not evaluated locally: " + str(job.get("if"))
     elif not cond(job.get("if"), known):
@@ -216,9 +225,16 @@ def plan_job(jid, job, wf, combo, images, known):
         if cond(s["if"], sknown) is None:
             s["why"] = "condition not evaluated locally: " + str(st.get("if"))
         elif uses == "actions/checkout":
-            s["kind"], s["why"] = "ok", "the workspace is your local repo"
+            with_ = st.get("with") or {}
+            if with_.get("repository") or with_.get("path"):
+                s["why"] = "checkout of another repository or into a sub-path is not covered"
+            else:
+                s["kind"], s["why"] = "ok", "the workspace is your local repo"
         elif uses in SETUP:
-            s["kind"], s["why"] = "ok", "covered by the job image"
+            if p["source"] == st["uses"]:
+                s["kind"], s["why"] = "ok", "chose the job image"
+            else:
+                s["why"] = "the job image came from %s, not from this setup action" % (p["source"] or "elsewhere")
         elif uses.startswith(HARMLESS):
             s["kind"], s["why"] = "ok", "not needed for a local result"
         elif uses:
@@ -381,7 +397,7 @@ def summary(plans, wfname, wfpath, info, engine_ver, mode):
         lines += ["", "Jobs without `container:` ran as root here; GitHub runs them as a normal user with sudo. "
                   "If a test depends on that, rerun with `--non-root`."]
     results = {p["result"] for p in plans}
-    overall = "FAIL" if "FAIL" in results else ("INCOMPLETE" if results - {"PASS"} else "PASS")
+    overall = "FAIL" if "FAIL" in results else ("INCOMPLETE" if results - {"PASS", "SKIPPED"} else "PASS")
     lines += ["", "Overall: **%s**. Run locally in containers, not by GitHub Actions." % overall]
     return "\n".join(lines) + "\n", overall
 
@@ -472,6 +488,16 @@ def _main(argv=None):
     status = {}
     for p in plans:
         bad = [n for n in p["needs"] if n in status and status[n] != "PASS"]
+        if "if" in p:
+            v = cond(p["if"], p["known"], failed=bool(bad))
+            if v is None:
+                p["blocked"] = p["blocked"] or "job condition not evaluated locally: " + str(p["if"])
+            elif not v:
+                p["result"], p["note"] = "SKIPPED", "skipped by its condition: " + str(p["if"])
+                status[p["id"]] = "SKIPPED"
+                continue
+            else:
+                bad = []  # always()/failure() decided it runs: failed needs no longer block
         if bad and not p["blocked"]:
             p["blocked"] = "needs job(s) that did not pass: " + ", ".join(bad)
         if p["blocked"]:
