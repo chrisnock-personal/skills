@@ -262,6 +262,21 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(res["largest_ok"], 1372)  # MTU 1400, not 735 (MTU 763)
         self.assertEqual(res["first_fail"], 1373)
 
+    def test_one_lost_first_reply_is_retried_not_unreachable(self):
+        base = path_with_limit(1400)
+        dropped = {"done": False}
+
+        def flaky(size):
+            if size == 0 and not dropped["done"]:
+                dropped["done"] = True  # the first reachability echo is lost once
+                return "silent", None
+            return base(size)
+
+        res = mp.search(flaky, 1472)
+        self.assertTrue(res["reachable"])  # the lost first echo was retried
+        self.assertEqual(res["largest_ok"], 1372)
+        self.assertEqual(res["first_fail"], 1373)
+
     def test_unreadable_sysfs_is_a_note_not_a_crash(self):
         root = tempfile.mkdtemp()
         _, route = make_sys(root, {"eth0": 1500}, default_iface="eth0")

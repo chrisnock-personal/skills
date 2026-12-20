@@ -66,18 +66,22 @@ def search(probe, max_payload):
     needed", the kernel caches that MTU for the destination and later probes fail
     locally, so the advertised MTU is kept and reported as the path limit.
     """
-    first = probe(0)
+    def probe_retrying(size):
+        kind, mtu = probe(size)
+        for _ in range(SILENT_RETRIES):
+            if kind != "silent":
+                break
+            kind, mtu = probe(size)
+        return kind, mtu
+
+    first = probe_retrying(0)
     if first[0] != "ok":
         return {"reachable": False, "error": first[0] == "error",
                 "reason": first[1] or first[0] if first[0] == "error" else first[0]}
     seen = {"icmp_mtu": None, "local_refusal": False}
 
     def check(size):
-        kind, mtu = probe(size)
-        for _ in range(SILENT_RETRIES):
-            if kind != "silent":
-                break
-            kind, mtu = probe(size)
+        kind, mtu = probe_retrying(size)
         if kind == "icmp_too_big" and mtu:
             seen["icmp_mtu"] = mtu if seen["icmp_mtu"] is None else min(seen["icmp_mtu"], mtu)
         if kind == "local_too_big":
