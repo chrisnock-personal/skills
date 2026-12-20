@@ -319,6 +319,9 @@ def check_dnf(host, rep, refresh):
         adv = parse_dnf4_updateinfo(out) if rc == 0 else {}
         if rc:
             rep["warnings"].append("no advisory data: security updates cannot be told apart")
+        elif ups and not adv and out.strip():
+            # dnf5 prints five columns here, which this reader does not take: say so, do not file them as "other" silently.
+            rep["warnings"].append("advisory list is in a format this tool does not read: security updates may show as other")
     for u in ups:
         kind, sev, aid = adv.get((u["name"], u["arch"]), ("other", "", ""))
         u.update(kind="security" if kind == "security" else "other", severity=sev, advisory=aid)
