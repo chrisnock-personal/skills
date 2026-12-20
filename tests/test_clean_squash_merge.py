@@ -152,6 +152,11 @@ class MergeFlowTests(unittest.TestCase):
         self.assertIn("#7", r.stdout)
         self.assertFalse([c for c in calls if c.startswith("api -X")])
 
+    def test_invalid_strip_regex_stops_a_merge_before_it_starts(self):
+        r, calls = self.merge("--strip", "[")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertFalse([c for c in calls if c.startswith("pr merge")])
+
     def test_failed_merge_changes_nothing(self):
         r, calls = self.merge(fake_merge_rc=1)
         self.assertNotEqual(r.returncode, 0)
@@ -177,6 +182,19 @@ class MergeFlowTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("would retarget stacked PR #7", r.stdout)
         self.assertFalse([c for c in calls if c.startswith(("pr merge", "pr edit", "api -X"))])
+
+
+class HuntRegressions(unittest.TestCase):
+    """Bug found in the bug hunt: an invalid --strip regex silently emptied the message."""
+
+    def test_invalid_strip_regex_is_a_usage_error_in_filter_mode(self):
+        r = run("--filter", "[", stdin="Keep this body\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stdout, "", "an invalid regex must not return an empty message")
+
+    def test_valid_strip_regex_still_works(self):
+        r = run("--filter", "secret", stdin="Keep\nsecret line\n")
+        self.assertEqual(r.stdout, "Keep\n")
 
 
 if __name__ == "__main__":
