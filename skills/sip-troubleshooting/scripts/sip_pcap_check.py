@@ -395,7 +395,8 @@ def stream_stats(key, pkts):
             "dscp": Counter(p[4] for p in pkts).most_common(1)[0][0],
             "loss_pct": round(100.0 * lost / expected, 2) if expected else 0.0,
             "max_gap_s": round(max(gaps), 3) if gaps else 0.0,
-            "duration_s": round(pkts[-1][0] - pkts[0][0], 3), "_pkts": pkts}
+            "duration_s": round(pkts[-1][0] - pkts[0][0], 3),
+            "first_t": pkts[0][0], "last_t": pkts[-1][0], "_pkts": pkts}
 
 
 def jitter_ms(pkts, pt, rate):
@@ -414,6 +415,7 @@ def jitter_ms(pkts, pt, rate):
 
 def attach_media(res):
     used = set()
+    sdp_endpoints = {(x["ip"], x["port"]) for c in res["calls"] for x in c["sdp"].values()}
     for c in res["calls"]:
         c["streams"], c["findings"] = [], []
         f = c["findings"]
@@ -441,7 +443,8 @@ def attach_media(res):
                 % c["ok_count"])
         for sev, text in c["midcall"]:
             add(sev, text)
-        reached = check_media(c, res["streams"], used, add) if c["answered_at"] is not None else set()
+        reached = (check_media(c, res["streams"], used, add, res["end"], sdp_endpoints)
+                   if c["answered_at"] is not None else set())
         for side in ("caller", "callee"):
             s, sig = c["sdp"].get(side), c["sdp_sig"].get(side)
             if not (s and is_private(s["ip"]) and not is_private(sig)):
@@ -472,7 +475,18 @@ def attach_media(res):
         s.pop("_pkts")
 
 
-def check_media(c, streams, used, add):
+MEDIA_SLACK_S = 5  # RTP may start just before the answer and end just after the BYE
+
+
+def check_media(c, streams, used, add, cap_end=None, sdp_endpoints=None):
+    # A phone that reuses one RTP port for every call makes address-only matching
+    # count a later call's audio as this call's. Only streams overlapping this
+    # call's media time count.
+    start = (c["answered_at"] if c["answered_at"] is not None else 0) - MEDIA_SLACK_S
+    end = (c["ended"]["t"] if c["ended"] else (cap_end if cap_end is not None else float("inf"))) + MEDIA_SLACK_S
+
+    def in_call(s):
+        return s["last_t"] >= start and s["first_t"] <= end
     sides = {}
     for side in ("caller", "callee"):
         s = c["sdp"].get(side)
@@ -481,13 +495,14 @@ def check_media(c, streams, used, add):
             # Behind NAT, RTP to the private SDP address never arrives: only the public side counts.
             ips = {sig} if is_private(s["ip"]) and not is_private(sig) else {s["ip"], sig}
             sides[side] = (ips, s["port"], s)
-    toward = {side: [s for s in streams if s["dst_ip"] in ips and s["dport"] == port]
+    toward = {side: [s for s in streams if in_call(s) and s["dst_ip"] in ips and s["dport"] == port]
               for side, (ips, port, _) in sides.items()}
     for side, other in (("caller", "callee"), ("callee", "caller")):
         if side in sides and other in sides:  # latching: RTP sent back to where side's RTP comes from
             back = {(s["src_ip"], s["sport"]) for s in toward[other]}
             have = {id(s) for s in toward[side]}
-            toward[side] += [s for s in streams if (s["dst_ip"], s["dport"]) in back and id(s) not in have]
+            toward[side] += [s for s in streams if in_call(s) and (s["dst_ip"], s["dport"]) in back
+                             and id(s) not in have]
     for side, (ips, port, sdp) in sides.items():
         for s in toward[side]:
             used.add(id(s))
@@ -515,9 +530,14 @@ def check_media(c, streams, used, add):
             # RTP from the other side's address, not counting what goes to it: on one host
             # (loopback, or caller and callee on the same box) both sides share the address.
             to_other = {id(s) for s in toward[other]}
-            if not any(s["src_ip"] in sides[other][0] and id(s) not in to_other for s in streams):
-                # Streams no call has claimed so far: media may leave from another address.
-                loose = ["%s -> %s" % (s["src"], s["dst"]) for s in streams if id(s) not in used]
+            if not any(in_call(s) and s["src_ip"] in sides[other][0] and id(s) not in to_other
+                       for s in streams):
+                # Streams no call has claimed and no call's SDP names, in this call's time:
+                # media may leave from another address. Other calls' audio is not listed.
+                eps = sdp_endpoints or set()
+                loose = ["%s -> %s" % (s["src"], s["dst"]) for s in streams
+                         if id(s) not in used and in_call(s)
+                         and (s["src_ip"], s["sport"]) not in eps and (s["dst_ip"], s["dport"]) not in eps]
                 extra = (" RTP not matched to this call: %s%s." % (
                     ", ".join(loose[:3]), " and %d more" % (len(loose) - 3) if len(loose) > 3 else "")
                     if loose else "")
