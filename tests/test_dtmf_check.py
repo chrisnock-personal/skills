@@ -290,6 +290,50 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual([k["digit"] for k in be_res["calls"][0]["key_presses"]], ["5"])
 
 
+class UncheckableCaptureTests(unittest.TestCase):
+    """A capture that was not really checked must not exit 0 (clean)."""
+
+    def exit_code(self, write):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "call.pcap")
+        write(path)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return chk.main([path])
+
+    def test_empty_capture_is_not_a_clean_result(self):
+        self.assertEqual(self.exit_code(lambda p: write_pcap(p, [])), 3)
+
+    def test_fragmented_invite_is_not_a_clean_result(self):
+        frame = bytearray(eth_udp(A_SIP, B_SIP, sip("INVITE sip:b@example.com SIP/2.0", "1 INVITE",
+                                                    sdp(A_MEDIA, te=101))))
+        frame[20:22] = b"\x20\x00"  # IPv4 flags: more fragments
+        self.assertEqual(self.exit_code(lambda p: write_pcap(p, [(0.0, bytes(frame))])), 3)
+
+    def test_sip_over_tcp_is_not_a_clean_result(self):
+        payload = sip("INVITE sip:b@example.com SIP/2.0", "1 INVITE", sdp(A_MEDIA, te=101))
+        tcp = struct.pack(">HHIIBBHHH", A_SIP[1], B_SIP[1], 0, 0, 0x50, 0x18, 65535, 0, 0) + payload
+        ip = struct.pack(">BBHHHBBH", 0x45, 0, 20 + len(tcp), 1, 0, 64, 6, 0) \
+            + ip_bytes(A_SIP[0]) + ip_bytes(B_SIP[0])
+        frame = b"\x00" * 12 + b"\x08\x00" + ip + tcp
+        self.assertEqual(self.exit_code(lambda p: write_pcap(p, [(0.0, frame)])), 3)
+
+    def test_truncated_tsresol_option_is_exit_3_not_a_crash(self):
+        shb = _ng_block("<", 0x0A0D0D0A, struct.pack("<IHHq", 0x1A2B3C4D, 1, 0, -1))
+        idb = _ng_block("<", 0x00000001, struct.pack("<HHI", 1, 0, 65535) + struct.pack("<HH", 9, 1))
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "call.pcapng")
+        with open(path, "wb") as fh:
+            fh.write(shb + idb)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(chk.main([path]), 3)
+
+
+class DigitLineTests(unittest.TestCase):
+    def test_signal_with_line_break_is_not_a_digit(self):
+        msg = {"ctype": "application/dtmf-relay", "body": "Signal=\nDuration=160\r\n"}
+        self.assertIsNone(chk.sip_dtmf_digit(msg))
+
+
 def _ng_block(e, btype, body):
     blen = 12 + len(body)
     return struct.pack(e + "II", btype, blen) + body + struct.pack(e + "I", blen)
