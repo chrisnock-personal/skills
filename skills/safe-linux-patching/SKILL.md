@@ -55,6 +55,8 @@ Without the script, the same checks by hand:
 | Reboot needed | `/var/run/reboot-required` (+ `.pkgs`), `needrestart -b` (`KSTA` 2 or 3 = yes, 1 = no, 0 = unknown) | `dnf needs-restarting -r` (exit 1 = yes) | `zypper needs-rebooting` (exit 102 = yes) |
 | Services to restart | `needrestart -b` (`NEEDRESTART-SVC`) | `dnf needs-restarting -s` | `zypper ps -s` |
 
+Limit on dnf: `dnf versionlock list` and `dnf needs-restarting` run without `-C`, so a user with no dnf cache is not told "reboot needed" by a cache error. If the reboot or hold check cannot run, the report warns and the reboot line stays "unknown".
+
 Points that trip people up:
 
 - **Kept back** (apt): `upgrade` will not install new dependencies or remove packages, so kernel meta packages and some library transitions stay back. Held packages also show here. Find out why before using `full-upgrade`.

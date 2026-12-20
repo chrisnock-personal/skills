@@ -154,6 +154,20 @@ class DnfParsing(unittest.TestCase):
         self.assertNotIn("no advisory data", " ".join(rep["warnings"]))
         assert_read_only(self, h)
 
+    def test_unreadable_advisory_list_warns_instead_of_silently_other(self):
+        five_columns = "FEDORA-2026-1234 bugfix Important abrt 2.17.0-1.fc45.x86_64\n"
+        h = FakeHost(FEDORA, ["dnf"], {
+            "dnf -q -C check-upgrade": (100, fx("dnf5_check_upgrade.txt")),
+            "dnf -q -C advisory": (0, '{"error": "unexpected"}'),
+            "dnf -q -C updateinfo list --updates": (0, five_columns),
+            "rpm -q": (0, ""),
+            "dnf -q versionlock": (0, ""),
+            "dnf -q needs-restarting": (0, ""),
+        })
+        rep = ps.collect(h)
+        self.assertIn("format this tool does not read", " ".join(rep["warnings"]))
+        self.assertEqual(rep["counts"]["updates"], 18)
+
     def test_dnf4_blank_first_line_and_updateinfo(self):
         ups = ps.parse_dnf_check_upgrade(fx("dnf4_check_upgrade.txt"))
         self.assertEqual(len(ups), 23)
