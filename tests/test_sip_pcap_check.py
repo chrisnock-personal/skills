@@ -158,6 +158,37 @@ class CheckerTests(unittest.TestCase):
         self.assertIn("the callee sent no RTP from its SDP or SIP address (192.168.1.20)", text)
         self.assertNotIn("not matched to this call", text)
 
+    def test_rtp_port_reuse_from_a_later_call_is_not_counted(self):
+        # The same phone and RTP port are used by a later, working call. Its audio must not
+        # count as the first call's callee audio (which would hide a silent callee).
+        pk, cid = [], "reuse-1"
+        pk += [(1.0, frame(PHONE, 5060, PBX, 5060, sip("INVITE sip:200@example.test SIP/2.0", cid,
+                                                      "1 INVITE", sdp(PHONE, 4000)))),
+               (2.0, frame(PBX, 5060, PHONE, 5060, sip("SIP/2.0 200 OK", cid, "1 INVITE", sdp(PBX, 10000)))),
+               (2.05, frame(PHONE, 5060, PBX, 5060, sip("ACK sip:200@example.test SIP/2.0", cid, "1 ACK")))]
+        pk += rtp(2.1, PHONE, 4000, PBX, 10000, ssrc=1)
+        pk += [(4.0, frame(PHONE, 5060, PBX, 5060, sip("BYE sip:200@example.test SIP/2.0", cid, "2 BYE"))),
+               (4.01, frame(PBX, 5060, PHONE, 5060, sip("SIP/2.0 200 OK", cid, "2 BYE")))]
+        cid, t0 = "reuse-2", 104.0
+        pk += [(t0, frame(PHONE, 5060, PBX, 5060, sip("INVITE sip:200@example.test SIP/2.0", cid,
+                                                     "1 INVITE", sdp(PHONE, 4000)))),
+               (t0 + 1, frame(PBX, 5060, PHONE, 5060, sip("SIP/2.0 200 OK", cid, "1 INVITE", sdp(PBX, 10000)))),
+               (t0 + 1.05, frame(PHONE, 5060, PBX, 5060, sip("ACK sip:200@example.test SIP/2.0", cid, "1 ACK")))]
+        pk += rtp(t0 + 1.1, PHONE, 4000, PBX, 10000, ssrc=3)
+        pk += rtp(t0 + 1.1, PBX, 10000, PHONE, 4000, ssrc=4)
+        code, out, res = self.run_on(sorted(pk, key=lambda p: p[0]))
+        self.assertEqual(code, 1, out)
+        self.assertIn("the callee sent no RTP from its SDP or SIP address (192.168.1.20)",
+                      " ".join(self.problems(res)))
+
+    def test_stray_media_list_skips_a_later_call(self):
+        later = [(t + 100, fr.replace(b"call-1", b"call-2"))
+                 for t, fr in call(to_callee=False, to_caller=True)]
+        code, out, res = self.run_on(call(to_caller=False, extra=later))
+        text = " ".join(self.problems(res))
+        self.assertIn("leaves from another address", text)
+        self.assertNotIn("not matched to this call", text)
+
     def test_media_from_another_address_is_listed(self):
         # A separate media server sends the callee's audio, to a port the caller never offered.
         stray = rtp(2.1, "192.168.1.99", 10000, PHONE, 4002, ssrc=3)
