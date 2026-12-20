@@ -22,6 +22,7 @@ DIGITS = "0123456789*#ABCD"  # RFC 4733 event codes 0-15
 SIP_START = re.compile(rb"^(?:[A-Z]+ \S+ SIP/2\.0\r?\n|SIP/2\.0 \d{3} )")
 COMPACT = {"i": "call-id", "f": "from", "t": "to", "v": "via", "m": "contact",
            "c": "content-type", "l": "content-length"}
+SIP_PORTS = (5060, 5061)
 DUP_WINDOW = 0.05     # identical datagrams this close are loopback copies (-i any)
 DOUBLE_WINDOW = 0.15  # same key again this soon is a possible double count
 PROBLEM, NOTE = "PROBLEM", "note"
@@ -88,14 +89,16 @@ def _tsdiv(e, opts):
         if code == 0:
             break
         if code == 9 and olen >= 1:  # if_tsresol
+            if len(opts) < 5:
+                raise ValueError("capture is damaged: if_tsresol option has no value")
             v = opts[4]
             return float(2 ** (v & 0x7F)) if v & 0x80 else float(10 ** v)
         opts = opts[4 + olen + (-olen % 4):]
     return 1e6
 
 
-def udp_datagram(linktype, frame):
-    """Return (src_ip, sport, dst_ip, dport, payload) for an unfragmented IPv4 UDP packet."""
+def _ip_of(linktype, frame):
+    """Return the IP packet inside a frame, or None for non-IP or unknown link types."""
     if linktype == 1:  # Ethernet, optionally VLAN tagged
         off = 14
         if frame[12:14] == b"\x81\x00":
@@ -114,10 +117,31 @@ def udp_datagram(linktype, frame):
         off = 0
     else:
         return None
-    ip = frame[off:]
-    if len(ip) < 20 or ip[0] >> 4 != 4 or ip[9] != 17:
+    return frame[off:]
+
+
+def skipped_kind(linktype, frame):
+    """Name the packet types analyse() cannot read: 'fragment', 'tcp' (SIP port), or None."""
+    ip = _ip_of(linktype, frame)
+    if ip is None or len(ip) < 20 or ip[0] >> 4 != 4:
         return None
-    if struct.unpack(">H", ip[6:8])[0] & 0x3FFF:  # fragment: skip
+    if ip[9] == 17 and struct.unpack(">H", ip[6:8])[0] & 0x3FFF:
+        return "fragment"
+    if ip[9] == 6:
+        seg = ip[(ip[0] & 15) * 4:]
+        if len(seg) >= 4:
+            sport, dport = struct.unpack(">HH", seg[:4])
+            if sport in SIP_PORTS or dport in SIP_PORTS:
+                return "tcp"
+    return None
+
+
+def udp_datagram(linktype, frame):
+    """Return (src_ip, sport, dst_ip, dport, payload) for an unfragmented IPv4 UDP packet."""
+    ip = _ip_of(linktype, frame)
+    if ip is None or len(ip) < 20 or ip[0] >> 4 != 4 or ip[9] != 17:
+        return None
+    if struct.unpack(">H", ip[6:8])[0] & 0x3FFF:  # fragment: skip (see skipped_kind)
         return None
     udp = ip[(ip[0] & 15) * 4:]
     if len(udp) < 8:
@@ -182,7 +206,7 @@ def sip_dtmf_digit(msg):
     """Return the key from a SIP INFO body, or None if it is not a key press."""
     body = msg["body"]
     if msg["ctype"] == "application/dtmf-relay":
-        m = re.search(r"^\s*Signal\s*=\s*(\S)", body, re.M | re.I)
+        m = re.search(r"^[ \t]*Signal[ \t]*=[ \t]*(\S)", body, re.M | re.I)
     elif msg["ctype"] == "application/dtmf":
         m = re.search(r"\S", body)
     else:
@@ -197,9 +221,13 @@ def sip_dtmf_digit(msg):
 def analyse(path):
     packets = []
     last_seen = {}
+    skipped = defaultdict(int)
     for ts, link, frame in read_packets(path):
         dg = udp_datagram(link, frame)
         if dg is None:
+            kind = skipped_kind(link, frame)
+            if kind:
+                skipped[kind] += 1
             continue
         key = dg
         if key in last_seen and ts - last_seen[key] < DUP_WINDOW:
@@ -279,7 +307,7 @@ def analyse(path):
     for g in sorted(groups.values(), key=lambda x: x["t"]):
         calls[g["cid"]].setdefault("rtp", []).append(g)
 
-    return {"file": path, "sip_messages": sip_seen,
+    return {"file": path, "sip_messages": sip_seen, "skipped": dict(skipped),
             "calls": [report(cid, c) for cid, c in calls.items()]}
 
 
@@ -424,8 +452,19 @@ def main(argv=None):
         sys.stdout.write("\n")
     else:
         print_report(result, sys.stdout)
-    found = any(lvl == PROBLEM for c in result["calls"] for lvl, _ in c["findings"])
-    return 1 if found else 0
+    if any(lvl == PROBLEM for c in result["calls"] for lvl, _ in c["findings"]):
+        return 1
+    why = []
+    if not result["sip_messages"]:
+        why.append("no SIP over UDP was decoded")
+    if result["skipped"].get("fragment"):
+        why.append("%d fragmented packet(s) were skipped" % result["skipped"]["fragment"])
+    if result["skipped"].get("tcp"):
+        why.append("%d SIP-over-TCP packet(s) were not decoded" % result["skipped"]["tcp"])
+    if why:
+        sys.stderr.write("dtmf_check: not fully checked (%s); this is not a clean result\n" % "; ".join(why))
+        return 3
+    return 0
 
 
 if __name__ == "__main__":
