@@ -207,6 +207,13 @@ class ConditionTests(unittest.TestCase):
         for expr, failed, want in cases:
             self.assertIs(local_ci.cond(expr, known, failed), want, expr)
 
+    def test_text_and_boolean_compare_as_numbers_like_github(self):
+        # 'true' is not a number on GitHub, so it never equals true; the same goes for != .
+        self.assertIs(local_ci.cond("'true' == true", {}), False)
+        self.assertIs(local_ci.cond("'true' != true", {}), True)
+        self.assertIs(local_ci.cond("'' == false", {}), True)
+        self.assertIs(local_ci.cond("'Linux' == 'linux'", {"runner.os": "Linux"}), True)
+
     def test_unknown_is_none(self):
         for expr in ("github.ref == 'refs/heads/main'", "contains(github.ref, 'x')", "a ==", "(true",
                      "secrets.X != ''", "1 == 1"):
