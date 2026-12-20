@@ -60,7 +60,8 @@ RUNNER = ('grep -q "^[^:]*:[^:]*:1001:" /etc/passwd || echo "runner:x:1001:1001:
           '[ -d /etc/sudoers.d ] && echo "#1001 ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/local-ci; command -v sudo')
 NONROOT = 'mkdir -p "$HOME"; export PATH="$HOME/.local/bin:$PATH"; '
 TOK = re.compile(r"\s*(?:'((?:[^']|'')*)'|(==|!=|&&|\|\||!|\(|\))|([A-Za-z_][\w.-]*)(\(\))?)")
-STATUS = {"success": lambda f: not f, "always": lambda f: True, "failure": lambda f: f, "cancelled": lambda f: False}
+STATUS = {"success": lambda f, ok: not f and ok, "always": lambda f, ok: True,
+          "failure": lambda f, ok: f, "cancelled": lambda f, ok: False}
 STATUS_CALL = re.compile(r"\b(?:success|always|failure|cancelled)\s*\(")
 
 
@@ -84,11 +85,13 @@ def norm_image(img):
     return img
 
 
-def cond(expr, known, failed=False):
+def cond(expr, known, failed=False, all_pass=True):
     """Evaluate a simple if: expression: 'strings', true/false, known names, == != ! && || ( ),
-    success() always() failure() cancelled(). Returns True/False, or None when it can't tell."""
+    success() always() failure() cancelled(). failed: something upstream FAILED (failure() is true).
+    all_pass: every need PASSED (success() and the implied success of a plain expression need it;
+    a skipped need makes success() false without making failure() true). Returns True/False, or None."""
     if expr is None:
-        return not failed
+        return not failed and all_pass
     text, toks, pos, status = EXPR.sub(lambda m: m.group(1), str(expr)).strip(), [], 0, False
     while pos < len(text):
         m = TOK.match(text, pos)
@@ -101,7 +104,7 @@ def cond(expr, known, failed=False):
             toks.append((op,))
         elif call and name in STATUS:
             status = True
-            toks.append(STATUS[name](failed))
+            toks.append(STATUS[name](failed, all_pass))
         elif name in ("true", "false"):
             toks.append(name == "true")
         elif name in known and not call:
@@ -157,7 +160,7 @@ def cond(expr, known, failed=False):
             return None
     except (ValueError, IndexError):
         return None
-    return bool(v) if status else (not failed and bool(v))
+    return bool(v) if status else (not failed and all_pass and bool(v))
 
 
 def plan_job(jid, job, wf, combo, images, known):
@@ -485,27 +488,40 @@ def _main(argv=None):
     ver = subprocess.run([engine, "--version"], capture_output=True, text=True).stdout.strip() or engine
     logdir = a.logs or tempfile.mkdtemp(prefix="local-ci-logs-")
     os.makedirs(logdir, exist_ok=True)
-    status = {}
+    status, chain = {}, {}  # chain: this job or one of its needs (transitively) FAILED
     for p in plans:
-        bad = [n for n in p["needs"] if n in status and status[n] != "PASS"]
-        if "if" in p:
-            v = cond(p["if"], p["known"], failed=bool(bad))
+        needs = [n for n in p["needs"] if n in status]
+        res = {n: status[n] for n in needs}
+        unknown = [n for n in needs if res[n] not in ("PASS", "FAIL", "SKIPPED")]
+        upstream_failed = any(res[n] == "FAIL" or chain.get(n) for n in needs)
+        all_pass = all(res[n] == "PASS" for n in needs)
+        bad = [n for n in needs if res[n] != "PASS"]
+        if unknown and not p["blocked"]:
+            # A need is NOT RUN or INCOMPLETE: we cannot tell what this job would do, so say so.
+            p["blocked"] = "needs job(s) without a known result: " + ", ".join(unknown)
+        if "if" in p and not unknown:
+            v = cond(p["if"], p["known"], failed=upstream_failed, all_pass=all_pass)
             if v is None:
                 p["blocked"] = p["blocked"] or "job condition not evaluated locally: " + str(p["if"])
             elif not v:
                 p["result"], p["note"] = "SKIPPED", "skipped by its condition: " + str(p["if"])
-                status[p["id"]] = "SKIPPED"
+                status[p["id"]], chain[p["id"]] = "SKIPPED", upstream_failed
                 continue
             else:
                 bad = []  # always()/failure() decided it runs: failed needs no longer block
+        elif "if" not in p and bad and not unknown and all(res[n] == "SKIPPED" for n in bad):
+            # No if: a job whose needs were all skipped is skipped too (GitHub does the same).
+            p["result"], p["note"] = "SKIPPED", "needs job(s) skipped: " + ", ".join(bad)
+            status[p["id"]], chain[p["id"]] = "SKIPPED", upstream_failed
+            continue
         if bad and not p["blocked"]:
             p["blocked"] = "needs job(s) that did not pass: " + ", ".join(bad)
         if p["blocked"]:
             p["result"], p["note"] = "NOT RUN", p["blocked"]
         else:
             run_job(p, a, engine, repo, logdir)
-        if status.get(p["id"], "PASS") == "PASS":
-            status[p["id"]] = p["result"]
+        status[p["id"]] = p["result"]
+        chain[p["id"]] = upstream_failed or p["result"] == "FAIL"
     text, overall = summary(plans, wf.get("name") or relpath, relpath, git_info(repo), ver, a.workspace)
     print(text)
     print("Step logs: " + logdir, file=sys.stderr)

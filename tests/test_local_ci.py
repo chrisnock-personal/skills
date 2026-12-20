@@ -323,6 +323,33 @@ class RunTests(unittest.TestCase):
         self.assertIn("| notify | alpine | SKIPPED |", summ)
         self.assertIn("Overall: **PASS**", summ)
 
+    def test_skipped_need_does_not_count_as_failed_for_failure(self):
+        # Reviewer repro: a passes, b is skipped by failure(), so c (failure() on b) must be skipped too.
+        wf = ("jobs:\n  a:\n    runs-on: x\n    container: alpine\n    steps:\n      - run: echo a\n"
+              "  b:\n    needs: a\n    if: failure()\n    runs-on: x\n    container: alpine\n"
+              "    steps:\n      - run: echo b\n"
+              "  c:\n    needs: b\n    if: failure()\n    runs-on: x\n    container: alpine\n"
+              "    steps:\n      - run: echo c\n")
+        rc, log, summ = self.run_wf(wf)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("script=echo b", log)
+        self.assertNotIn("script=echo c", log)
+        self.assertIn("| b | alpine | SKIPPED |", summ)
+        self.assertIn("| c | alpine | SKIPPED |", summ)
+        self.assertIn("Overall: **PASS**", summ)
+
+    def test_plain_job_after_skipped_need_is_skipped(self):
+        wf = ("jobs:\n  a:\n    runs-on: x\n    container: alpine\n    steps:\n      - run: echo a\n"
+              "  b:\n    needs: a\n    if: failure()\n    runs-on: x\n    container: alpine\n"
+              "    steps:\n      - run: echo b\n"
+              "  d:\n    needs: b\n    runs-on: x\n    container: alpine\n"
+              "    steps:\n      - run: echo d\n")
+        rc, log, summ = self.run_wf(wf)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("script=echo d", log)
+        self.assertIn("| d | alpine | SKIPPED |", summ)
+        self.assertIn("Overall: **PASS**", summ)
+
     def test_always_job_runs_after_a_failure(self):
         wf = ("jobs:\n  a:\n    runs-on: x\n    container: alpine\n    steps:\n      - run: exit 7\n"
               "  cleanup:\n    needs: a\n    if: ${{ always() }}\n    runs-on: x\n    container: alpine\n"
