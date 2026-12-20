@@ -131,6 +131,27 @@ class DnfParsing(unittest.TestCase):
         self.assertEqual(adv[("dnf5", "x86_64")][:2], ("security", "Important"))
         self.assertEqual(adv[("elfutils-default-yama-scope", "noarch")][0], "enhancement")
 
+    def test_dnf5_advisories_rejects_non_list_json(self):
+        # An error object must not crash the parse: the caller falls back to updateinfo.
+        with self.assertRaises(ValueError):
+            ps.parse_dnf5_advisories('{"error": "No such command: advisory."}')
+        with self.assertRaises(ValueError):
+            ps.parse_dnf5_advisories('[{"nevra": "a.x86_64-1-1"}, "junk"]')
+
+    def test_dnf5_advisory_object_falls_back_to_updateinfo(self):
+        h = FakeHost(FEDORA, ["dnf"], {
+            "dnf -q -C check-upgrade": (100, fx("dnf5_check_upgrade.txt")),
+            "dnf -q -C advisory": (0, '{"error": "unexpected"}'),
+            "dnf -q -C updateinfo list --updates": (0, fx("dnf4_updateinfo_updates.txt")),
+            "rpm -q": (0, ""),
+            "dnf -q -C versionlock": (0, ""),
+            "dnf -q -C needs-restarting": (0, ""),
+        })
+        rep = ps.collect(h)
+        self.assertEqual(rep["counts"]["updates"], 18)
+        self.assertNotIn("no advisory data", " ".join(rep["warnings"]))
+        assert_read_only(self, h)
+
     def test_dnf4_blank_first_line_and_updateinfo(self):
         ups = ps.parse_dnf_check_upgrade(fx("dnf4_check_upgrade.txt"))
         self.assertEqual(len(ups), 23)
@@ -238,8 +259,8 @@ class Collect(unittest.TestCase):
             "dnf -q -C advisory": (2, "No such command: advisory."),
             "dnf -q -C updateinfo list --updates": (0, fx("dnf4_updateinfo_updates.txt")),
             "rpm -q": (0, "openssl.x86_64 1:3.5.1-7.el9_9\ncurl-minimal.x86_64 0:7.76.1-44.el9_9\n"),
-            "dnf -q versionlock": (2, "No such command: versionlock."),
-            "dnf -q needs-restarting": (1, "No such command: needs-restarting."),
+            "dnf -q -C versionlock": (2, "No such command: versionlock."),
+            "dnf -q -C needs-restarting": (1, "No such command: needs-restarting."),
         }, files={"/etc/dnf/dnf.conf": fx("dnf_conf_excludes.txt"),
                   "/etc/yum.repos.d/extra.repo": "[extra]\nexclude=java-*\n"}, root=False)
         rep = ps.collect(h)
@@ -260,9 +281,9 @@ class Collect(unittest.TestCase):
             "dnf -q -C check-upgrade": (100, fx("dnf5_check_upgrade.txt")),
             "dnf -q -C advisory": (0, fx("dnf5_advisory_updates.json")),
             "rpm -q": (0, ""),
-            "dnf -q versionlock": (0, ""),
-            "dnf -q needs-restarting -r": (1, "Core libraries or services have been updated since boot-up:\n  * glibc\n"),
-            "dnf -q needs-restarting -s": (0, "sshd.service\n"),
+            "dnf -q -C versionlock": (0, ""),
+            "dnf -q -C needs-restarting -r": (1, "Core libraries or services have been updated since boot-up:\n  * glibc\n"),
+            "dnf -q -C needs-restarting -s": (0, "sshd.service\n"),
         })
         rep = ps.collect(h)
         self.assertGreater(rep["counts"]["security"], 0)
@@ -278,8 +299,8 @@ class Collect(unittest.TestCase):
 
     def test_refresh_is_opt_in(self):
         cmds = {"dnf -q makecache": (0, ""), "dnf -q check-upgrade": (0, ""),
-                "dnf -q advisory": (0, "[]"), "dnf -q versionlock": (0, ""),
-                "dnf -q needs-restarting": (0, "")}
+                "dnf -q advisory": (0, "[]"), "dnf -q -C versionlock": (0, ""),
+                "dnf -q -C needs-restarting": (0, "")}
         h = FakeHost(FEDORA, ["dnf"], cmds)
         ps.collect(h, refresh=True)
         self.assertIn(["dnf", "-q", "makecache"], h.calls)
