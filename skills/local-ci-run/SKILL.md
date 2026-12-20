@@ -75,16 +75,17 @@ Run the jobs from `.github/workflows/*.yml` on this machine, in the same contain
 | `strategy.matrix` with `include` / `exclude` | Expanded; each combination is its own job |
 | `container:` (string or `image:`) | Used as the job image |
 | `needs:` | Jobs run in dependency order; dependants of a failed job are NOT RUN |
-| `if: success() / always() / failure()`, `continue-on-error` | Honoured |
+| `if: success() / always() / failure()`, `continue-on-error` | Honoured; a job-level condition is decided after its `needs` run, and a job skipped by it counts as skipped, not incomplete |
 | `if:` with `==`, `!=`, `!`, `&&`, `\|\|`, quoted text, `github.event_name`, `github.ref` / `github.ref_name` (with `--event push`, from the local branch), `github.head_ref` (pull_request), `runner.os`, `matrix.*`, `env.*` | Evaluated (comparisons ignore case, as on GitHub) |
-| `actions/checkout` | Not needed: the workspace is the repo |
-| `actions/setup-python / node / go` | Replaced by the matching image |
+| `actions/checkout` | Not needed: the workspace is the repo. Another `repository` or a `path` is reported |
+| `actions/setup-python / node / go` | Replaced by the matching image; a second setup action is reported |
 | `actions/cache`, `actions/upload-artifact` | Skipped (no effect on the result) |
 | Other `uses:` actions, reusable workflows | Not run; reported |
 | `${{ secrets.* }}`, `${{ github.event... }}` and other GitHub-only values | Not available; step or variable reported |
 | Other `if:` expressions (`contains()`, `github.event.*`, numbers) | Not evaluated; job or step reported |
 | Jobs without `container:` | Run as root with a pass-through `sudo`, or as user 1001 with `--non-root` |
 | `services:` | Not started; reported (steps that need them will fail) |
+| `timeout-minutes`, `continue-on-error: ${{ ... }}` | Not applied: a timeout is ignored and an expression is read as false; both are documented, not silently wrong |
 | Windows and macOS runners | NOT RUN |
 
 ## Troubleshooting

@@ -167,6 +167,23 @@ class PlanTests(unittest.TestCase):
             self.assertIn(text, gaps)
         self.assertEqual([x["kind"] for x in s["steps"]], ["gap"] * 4)
 
+    def test_include_key_missing_from_a_combo_does_not_crash(self):
+        combos = local_ci.expand_matrix({"os": ["a"], "py": ["1"],
+                                         "include": [{"os": "b"}, {"py": "2"}]}, [])
+        self.assertEqual(combos, [{"os": "a", "py": "1"}, {"os": "b"}, {"py": "2"}])
+
+    def test_second_setup_action_and_non_local_checkout_are_gaps(self):
+        wf = ("jobs:\n  a:\n    runs-on: x\n    steps:\n"
+              "      - uses: actions/setup-python@v5\n        with:\n          python-version: '3.12'\n"
+              "      - uses: actions/setup-node@v4\n        with:\n          node-version: '20'\n"
+              "      - uses: actions/checkout@v4\n        with:\n          repository: other/repo\n"
+              "      - uses: actions/checkout@v4\n")
+        p = self.plan(wf)[0]
+        self.assertEqual((p["image"], p["source"]), ("docker.io/library/python:3.12-slim", "actions/setup-python@v5"))
+        self.assertEqual([s["kind"] for s in p["steps"]], ["ok", "gap", "gap", "ok"])
+        self.assertIn("not from this setup action", p["steps"][1]["why"])
+        self.assertIn("another repository", p["steps"][2]["why"])
+
     def test_needs_order_and_job_filter(self):
         wf = ("jobs:\n  b:\n    needs: [a]\n    runs-on: x\n    container: alpine\n    steps: []\n"
               "  a:\n    runs-on: x\n    container: alpine\n    steps: []\n")
@@ -295,6 +312,52 @@ class RunTests(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("| a | alpine | INCOMPLETE |", summ)
         self.assertIn("example/thing@v1", summ)
+
+    def test_job_condition_skipped_is_not_incomplete(self):
+        wf = ("jobs:\n  a:\n    runs-on: x\n    container: alpine\n    steps:\n      - run: echo a\n"
+              "  notify:\n    needs: a\n    if: failure()\n    runs-on: x\n    container: alpine\n"
+              "    steps:\n      - run: echo notify\n")
+        rc, log, summ = self.run_wf(wf)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("script=echo notify", log)
+        self.assertIn("| notify | alpine | SKIPPED |", summ)
+        self.assertIn("Overall: **PASS**", summ)
+
+    def test_skipped_need_does_not_count_as_failed_for_failure(self):
+        # Reviewer repro: a passes, b is skipped by failure(), so c (failure() on b) must be skipped too.
+        wf = ("jobs:\n  a:\n    runs-on: x\n    container: alpine\n    steps:\n      - run: echo a\n"
+              "  b:\n    needs: a\n    if: failure()\n    runs-on: x\n    container: alpine\n"
+              "    steps:\n      - run: echo b\n"
+              "  c:\n    needs: b\n    if: failure()\n    runs-on: x\n    container: alpine\n"
+              "    steps:\n      - run: echo c\n")
+        rc, log, summ = self.run_wf(wf)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("script=echo b", log)
+        self.assertNotIn("script=echo c", log)
+        self.assertIn("| b | alpine | SKIPPED |", summ)
+        self.assertIn("| c | alpine | SKIPPED |", summ)
+        self.assertIn("Overall: **PASS**", summ)
+
+    def test_plain_job_after_skipped_need_is_skipped(self):
+        wf = ("jobs:\n  a:\n    runs-on: x\n    container: alpine\n    steps:\n      - run: echo a\n"
+              "  b:\n    needs: a\n    if: failure()\n    runs-on: x\n    container: alpine\n"
+              "    steps:\n      - run: echo b\n"
+              "  d:\n    needs: b\n    runs-on: x\n    container: alpine\n"
+              "    steps:\n      - run: echo d\n")
+        rc, log, summ = self.run_wf(wf)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("script=echo d", log)
+        self.assertIn("| d | alpine | SKIPPED |", summ)
+        self.assertIn("Overall: **PASS**", summ)
+
+    def test_always_job_runs_after_a_failure(self):
+        wf = ("jobs:\n  a:\n    runs-on: x\n    container: alpine\n    steps:\n      - run: exit 7\n"
+              "  cleanup:\n    needs: a\n    if: ${{ always() }}\n    runs-on: x\n    container: alpine\n"
+              "    steps:\n      - run: echo cleanup\n")
+        rc, log, summ = self.run_wf(wf)
+        self.assertEqual(rc, 1)
+        self.assertIn("script=echo cleanup", log)
+        self.assertIn("| cleanup | alpine | PASS |", summ)
 
     def test_image_that_will_not_start(self):
         os.environ["FAKE_RUN_FAIL"] = "1"
