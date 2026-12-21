@@ -171,7 +171,22 @@ class FindingsTests(unittest.TestCase):
 
     def test_local_limit_says_it_is_local(self):
         res = mp.search(path_with_limit(1300, kind="local_too_big", mtu=1300), 1472)
-        findings = mp.build_findings(res, self.local())
+        findings = mp.build_findings(res, self.local(underlay_mtu=1300, interfaces={"eth0": 1300}))
+        self.assertTrue(any("own interface limits" in t for _, t in findings))
+
+    def test_cached_path_mtu_is_not_blamed_on_the_interface(self):
+        # ping says "local error: message too long, mtu=1400" for a remembered path MTU too.
+        for mtu in (1400, None):
+            res = mp.search(path_with_limit(1400, kind="local_too_big", mtu=mtu), 1472)
+            findings = mp.build_findings(res, self.local(interfaces={"lo": 65536, "eth0": 1500}))
+            text = " ".join(t for _, t in findings)
+            self.assertIn("learned earlier", text)
+            self.assertNotIn("own interface limits", text)
+            self.assertIn(mp.PROBLEM, [lvl for lvl, _ in findings])  # still a path limit: exit 1
+
+    def test_limit_that_matches_another_interface_stays_local(self):
+        res = mp.search(path_with_limit(1420, kind="local_too_big", mtu=1420), 1472)
+        findings = mp.build_findings(res, self.local(interfaces={"eth0": 1500, "wg0": 1420}))
         self.assertTrue(any("own interface limits" in t for _, t in findings))
 
     def test_recommendations_are_not_applied_and_use_measured_mtu(self):

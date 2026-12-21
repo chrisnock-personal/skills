@@ -216,7 +216,15 @@ def build_findings(result, local):
         out.append((NOTE, "the kernel keeps a learned path MTU per destination for about 10 minutes "
                     "by default, so later probes fail locally; this is expected"))
     elif kind == "local_too_big":
-        if result["fail_mtu"]:
+        limit = result["fail_mtu"] or ok_mtu
+        if (local.get("underlay_mtu") and local["underlay_mtu"] > limit
+                and limit not in local.get("interfaces", {}).values()):
+            out.append((PROBLEM, "this host already limits packets to this target to MTU %d, below its "
+                        "interface MTU %d: most likely a path MTU learned earlier (kept for about 10 "
+                        "minutes by default), or an MTU set on the route. The path limit is still "
+                        "there; it is not a new fault. Check with `ip route get <target>`"
+                        % (limit, local["underlay_mtu"])))
+        elif result["fail_mtu"]:
             out.append((PROBLEM, "this host's own interface limits packets to MTU %s (local error from "
                         "ping): the limit is local, not the path" % result["fail_mtu"]))
         elif local.get("underlay_mtu") and local["underlay_mtu"] < ok_mtu + 1:

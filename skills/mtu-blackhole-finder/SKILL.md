@@ -59,11 +59,12 @@ Each probe waits up to `--timeout` seconds, and the search takes about 11 probes
 |---|---|---|
 | BLACK HOLE (silent above a size) | ICMP frag-needed blocked on the path or here | Allow ICMP type 3 code 4, or clamp the MSS on the tunnel |
 | a router reported MTU X | Path MTU is X and the host learned it | Set the tunnel or host MTU to X, or clamp MSS to X - 40 |
+| already limits packets to this target to MTU X | A path MTU learned earlier, or an MTU set on the route | Check `ip route get <target>`, then treat X as the path MTU |
 | interface limits packets to MTU X | This host's own MTU is the limit | Check the interface MTU and the bridge members |
 | overlay above underlay minus overhead | Tunnel MTU too high for its underlay | Lower the tunnel MTU to the value shown |
 | bridge member differs | Frames bigger than one member are dropped | Set every member and the bridge to the same MTU |
 
-The kernel remembers a learned path MTU for each destination, for about 10 minutes by default. While it is cached, later probes fail locally with "Message too long". The probe reports that as expected, not as a new fault.
+The kernel remembers a learned path MTU for each destination, for about 10 minutes by default. While it is cached, later probes fail locally with "Message too long". The probe then says the limit was most likely learned earlier, and still exits 1 because the path limit is still there. `ip route get <target>` shows the remembered value (`mtu 1400 expires ...`).
 
 ## Suggested fixes (never applied)
 
