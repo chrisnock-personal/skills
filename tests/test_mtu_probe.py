@@ -247,6 +247,51 @@ class ArgumentTests(unittest.TestCase):
             os.environ["PATH"] = saved
 
 
+class RegressionTests(unittest.TestCase):
+    def test_one_lost_reply_does_not_set_the_path_mtu(self):
+        base = path_with_limit(1400)
+        dropped = {"done": False}
+
+        def flaky(size):
+            if size == 736 and not dropped["done"]:
+                dropped["done"] = True  # one lost reply on a path whose limit is 1400
+                return "silent", None
+            return base(size)
+
+        res = mp.search(flaky, 1472)
+        self.assertEqual(res["largest_ok"], 1372)  # MTU 1400, not 735 (MTU 763)
+        self.assertEqual(res["first_fail"], 1373)
+
+    def test_one_lost_first_reply_is_retried_not_unreachable(self):
+        base = path_with_limit(1400)
+        dropped = {"done": False}
+
+        def flaky(size):
+            if size == 0 and not dropped["done"]:
+                dropped["done"] = True  # the first reachability echo is lost once
+                return "silent", None
+            return base(size)
+
+        res = mp.search(flaky, 1472)
+        self.assertTrue(res["reachable"])  # the lost first echo was retried
+        self.assertEqual(res["largest_ok"], 1372)
+        self.assertEqual(res["first_fail"], 1373)
+
+    def test_unreadable_sysfs_is_a_note_not_a_crash(self):
+        root = tempfile.mkdtemp()
+        _, route = make_sys(root, {"eth0": 1500}, default_iface="eth0")
+        args = args_for(os.path.join(root, "missing"), route)
+        res = mp.run(args, probe_fn=path_with_limit(1400))
+        self.assertTrue(res["path"]["reachable"])
+        notes = [f["text"] for f in res["findings"] if f["level"] == mp.NOTE]
+        self.assertTrue(any("could not read interface MTUs" in t for t in notes), notes)
+
+    def test_target_with_trailing_newline_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+            mp.parse_args(["example.com\n"])
+        self.assertEqual(cm.exception.code, 2)
+
+
 class EndToEndTests(unittest.TestCase):
     def test_full_run_text_and_json_report(self):
         with tempfile.TemporaryDirectory() as root:
