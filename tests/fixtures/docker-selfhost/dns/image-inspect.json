@@ -1,0 +1,10 @@
+[
+  {
+    "Id": "sha256:5861314d7fccb39c2192173240eab44fa35ca66426201ca2acd0630a6258dd51",
+    "RepoTags": [
+      "example.com/app:1"
+    ],
+    "Architecture": "amd64",
+    "Os": "linux"
+  }
+]

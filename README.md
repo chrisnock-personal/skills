@@ -13,6 +13,9 @@ Skills for AI agents (Claude Code, Codex, Cursor and others that read the open [
 | [caller-id-verification](skills/caller-id-verification/SKILL.md) | Check the caller ID signature (STIR/SHAKEN) of a call offline, from a capture, a SIP log or a pasted Identity header, and whether it can explain a spam label |
 | [voice-ready-network-audit](skills/voice-ready-network-audit/SKILL.md) | Check whether a network is ready for IP phones, from captures and router or firewall configs: voice marking, SIP ALG rewriting, NAT timeouts, voice VLAN, loss and jitter. Read-only and offline |
 | [phone-net-toolkit-lite](skills/phone-net-toolkit-lite/SKILL.md) | Offline basics: summarise a SIP log, read SDP, calculate subnets and tidy phone numbers to E.164 |
+| [phone-system-certificates](skills/phone-system-certificates/SKILL.md) | Checks phone system certificates over SIP TLS and HTTPS or from files, read-only: expiry, wrong name, missing intermediate, wildcards, missing SNI, and a renewed certificate that is not in use yet |
+| [docker-selfhost-problem-finder](skills/docker-selfhost-problem-finder/SKILL.md) | Finds why a Docker, Podman or Compose app will not start or cannot be reached: port clashes, missing settings, volume permissions and SELinux labels, failing health checks, DNS and network-name mix-ups, loopback-only listen addresses, restart loops, full disks and wrong CPU images. Read-only; hides secret values |
+| [firewall-rule-review](skills/firewall-rule-review/SKILL.md) | Reviews nftables, iptables, pf or CSV firewall exports read-only: shadowed rules, allow-any, exposed management/SIP/database ports, unused chains |
 
 Skills that drive one of my tools live in that tool's repo, next to the code they describe:
 

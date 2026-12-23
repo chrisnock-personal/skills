@@ -1,0 +1,2 @@
+config error: DB_SECRET_KEY is not set
+exiting

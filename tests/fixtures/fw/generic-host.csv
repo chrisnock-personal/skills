@@ -1,0 +1,5 @@
+action,proto,src,dst,dport,chain,comment
+accept,tcp,192.0.2.0/24,any,22,INPUT,ssh from management
+accept,tcp,192.0.2.0/24,any,443,INPUT,https from management
+accept,icmp,192.0.2.0/24,any,,INPUT,icmp from management
+drop,any,any,any,,INPUT,default

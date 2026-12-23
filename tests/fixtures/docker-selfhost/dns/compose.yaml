@@ -1,0 +1,12 @@
+services:
+  web:
+    image: example.com/web:1
+    networks: [front]
+    environment:
+      DB_HOST: db
+  db:
+    image: example.com/db:16
+    networks: [back]
+networks:
+  front: {}
+  back: {}

@@ -1,0 +1,9 @@
+services:
+  web:
+    image: example.com/web:1
+    ports:
+      - "8080:80"
+  api:
+    image: example.com/api:1
+    ports:
+      - "8080:9000"

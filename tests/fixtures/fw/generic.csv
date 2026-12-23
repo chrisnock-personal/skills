@@ -1,0 +1,4 @@
+action,proto,src,dst,dport,chain,comment
+accept,tcp,any,any,22,INPUT,ssh from anywhere
+allow,udp,any,any,5060,INPUT,sip
+drop,any,any,any,,INPUT,default
