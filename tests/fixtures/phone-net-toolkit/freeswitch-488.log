@@ -1,0 +1,41 @@
+recv 500 bytes from udp/[198.51.100.20]:5060 at 11:00:00.000000:
+   ------------------------------------------------------------------------
+   INVITE sip:+442079460222@example.com SIP/2.0
+   Via: SIP/2.0/UDP 198.51.100.20:5060;branch=z9hG4bK1
+   From: <sip:+442079460111@example.com>;tag=a1
+   To: <sip:+442079460222@example.com>
+   Call-ID: codec-1@example.com
+   CSeq: 1 INVITE
+   Content-Length: 100
+   
+   v=0
+   o=- 1 1 IN IP4 10.0.0.5
+   s=-
+   c=IN IP4 10.0.0.5
+   t=0 0
+   m=audio 40000 RTP/AVP 18
+   a=ptime:20
+   a=sendrecv
+   ------------------------------------------------------------------------
+send 500 bytes to udp/[198.51.100.20]:5060 at 11:00:00.100000:
+   ------------------------------------------------------------------------
+   SIP/2.0 488 Not Acceptable Here
+   Via: SIP/2.0/UDP 198.51.100.20:5060;branch=z9hG4bK1
+   From: <sip:+442079460111@example.com>;tag=a1
+   To: <sip:+442079460222@example.com>
+   Call-ID: codec-1@example.com
+   CSeq: 1 INVITE
+   Content-Length: 0
+   
+   ------------------------------------------------------------------------
+recv 500 bytes from udp/[198.51.100.20]:5060 at 11:00:00.200000:
+   ------------------------------------------------------------------------
+   ACK sip:+442079460222@example.com SIP/2.0
+   Via: SIP/2.0/UDP 198.51.100.20:5060;branch=z9hG4bK1
+   From: <sip:+442079460111@example.com>;tag=a1
+   To: <sip:+442079460222@example.com>
+   Call-ID: codec-1@example.com
+   CSeq: 1 ACK
+   Content-Length: 0
+   
+   ------------------------------------------------------------------------

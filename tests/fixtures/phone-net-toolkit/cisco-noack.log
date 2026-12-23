@@ -1,0 +1,87 @@
+Jan  5 12:00:00.123: //12/AABB/SIP/Msg/ccsipDisplayMsg:
+Received:
+INVITE sip:+442079460222@example.com SIP/2.0
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: noack-1@example.com
+CSeq: 1 INVITE
+Content-Length: 100
+
+v=0
+o=- 1 1 IN IP4 192.0.2.10
+s=-
+c=IN IP4 192.0.2.10
+t=0 0
+m=audio 40000 RTP/AVP 0
+a=ptime:20
+a=sendrecv
+
+Jan  5 12:00:01.123: //12/AABB/SIP/Msg/ccsipDisplayMsg:
+Sent:
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: noack-1@example.com
+CSeq: 1 INVITE
+Content-Length: 100
+
+v=0
+o=- 1 1 IN IP4 198.51.100.20
+s=-
+c=IN IP4 198.51.100.20
+t=0 0
+m=audio 40000 RTP/AVP 0
+a=ptime:20
+a=sendrecv
+
+Jan  5 12:00:02.123: //12/AABB/SIP/Msg/ccsipDisplayMsg:
+Sent:
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: noack-1@example.com
+CSeq: 1 INVITE
+Content-Length: 100
+
+v=0
+o=- 1 1 IN IP4 198.51.100.20
+s=-
+c=IN IP4 198.51.100.20
+t=0 0
+m=audio 40000 RTP/AVP 0
+a=ptime:20
+a=sendrecv
+
+Jan  5 12:00:04.123: //12/AABB/SIP/Msg/ccsipDisplayMsg:
+Sent:
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: noack-1@example.com
+CSeq: 1 INVITE
+Content-Length: 100
+
+v=0
+o=- 1 1 IN IP4 198.51.100.20
+s=-
+c=IN IP4 198.51.100.20
+t=0 0
+m=audio 40000 RTP/AVP 0
+a=ptime:20
+a=sendrecv
+
+Jan  5 12:00:33.123: //12/AABB/SIP/Msg/ccsipDisplayMsg:
+Sent:
+BYE sip:+442079460111@192.0.2.10 SIP/2.0
+Via: SIP/2.0/UDP 198.51.100.20:5060;branch=z9hG4bK10
+From: <sip:+442079460222@example.com>;tag=a1
+To: <sip:+442079460111@example.com>
+Call-ID: noack-1@example.com
+CSeq: 10 BYE
+Reason: Q.850;cause=102
+Content-Length: 0
+

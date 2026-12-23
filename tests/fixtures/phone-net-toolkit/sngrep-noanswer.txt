@@ -1,0 +1,43 @@
+2026/01/05 13:00:00.000 192.0.2.10:5060 -> 198.51.100.20:5060
+INVITE sip:+442079460222@example.com SIP/2.0
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: lost-1@example.com
+CSeq: 1 INVITE
+Authorization: Digest username="test", response="made-up-response"
+Content-Length: 0
+
+
+2026/01/05 13:00:00.500 192.0.2.10:5060 -> 198.51.100.20:5060
+INVITE sip:+442079460222@example.com SIP/2.0
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: lost-1@example.com
+CSeq: 1 INVITE
+Authorization: Digest username="test", response="made-up-response"
+Content-Length: 0
+
+
+2026/01/05 13:00:01.500 192.0.2.10:5060 -> 198.51.100.20:5060
+INVITE sip:+442079460222@example.com SIP/2.0
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: lost-1@example.com
+CSeq: 1 INVITE
+Authorization: Digest username="test", response="made-up-response"
+Content-Length: 0
+
+
+2026/01/05 13:00:03.500 192.0.2.10:5060 -> 198.51.100.20:5060
+INVITE sip:+442079460222@example.com SIP/2.0
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: lost-1@example.com
+CSeq: 1 INVITE
+Authorization: Digest username="test", response="made-up-response"
+Content-Length: 0
+

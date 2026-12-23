@@ -10,6 +10,9 @@ Skills for AI agents (Claude Code, Codex, Cursor and others that read the open [
 | [clean-squash-merge](skills/clean-squash-merge/SKILL.md) | Squash-merge a GitHub PR safely, retarget stacked PRs, and keep AI/bot credit lines out of the commit message |
 | [local-ci-run](skills/local-ci-run/SKILL.md) | Run a GitHub Actions workflow's jobs locally in podman or docker when Actions is unavailable, with an honest pass/fail summary for the PR |
 | [safe-linux-patching](skills/safe-linux-patching/SKILL.md) | Check pending updates (security vs other, held packages) and reboot/restart needs on apt, dnf and zypper hosts, then plan and roll back patching safely; read-only report over SSH for many hosts |
+| [caller-id-verification](skills/caller-id-verification/SKILL.md) | Check the caller ID signature (STIR/SHAKEN) of a call offline, from a capture, a SIP log or a pasted Identity header, and whether it can explain a spam label |
+| [voice-ready-network-audit](skills/voice-ready-network-audit/SKILL.md) | Check whether a network is ready for IP phones, from captures and router or firewall configs: voice marking, SIP ALG rewriting, NAT timeouts, voice VLAN, loss and jitter. Read-only and offline |
+| [phone-net-toolkit-lite](skills/phone-net-toolkit-lite/SKILL.md) | Offline basics: summarise a SIP log, read SDP, calculate subnets and tidy phone numbers to E.164 |
 
 Skills that drive one of my tools live in that tool's repo, next to the code they describe:
 
