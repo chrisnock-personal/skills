@@ -1,0 +1,102 @@
+[
+  {
+    "Id": "4b5e57f6eb2f42b9039b3d1e13929295f231749c510cbe341cd68036d9af97e2",
+    "Name": "/web",
+    "Platform": "linux",
+    "RestartCount": 0,
+    "State": {
+      "Status": "exited",
+      "ExitCode": 1,
+      "OOMKilled": false
+    },
+    "Config": {
+      "Image": "example.com/app:1",
+      "Env": [],
+      "Cmd": [
+        "/app"
+      ],
+      "User": "",
+      "Labels": {
+        "com.docker.compose.service": "web"
+      }
+    },
+    "HostConfig": {
+      "RestartPolicy": {
+        "Name": "no"
+      },
+      "Memory": 0,
+      "PortBindings": {
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "8080"
+          }
+        ]
+      }
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "80/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "8080"
+          }
+        ]
+      },
+      "Networks": {
+        "default": {}
+      }
+    },
+    "Mounts": []
+  },
+  {
+    "Id": "14c2529eb4498c5d1ffd6915d05bf58a91bdda796af59f41d480d11c099d0479",
+    "Name": "/api",
+    "Platform": "linux",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "ExitCode": 0,
+      "OOMKilled": false
+    },
+    "Config": {
+      "Image": "example.com/app:1",
+      "Env": [],
+      "Cmd": [
+        "/app"
+      ],
+      "User": "",
+      "Labels": {
+        "com.docker.compose.service": "api"
+      }
+    },
+    "HostConfig": {
+      "RestartPolicy": {
+        "Name": "no"
+      },
+      "Memory": 0,
+      "PortBindings": {
+        "9000/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "8080"
+          }
+        ]
+      }
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "9000/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "8080"
+          }
+        ]
+      },
+      "Networks": {
+        "default": {}
+      }
+    },
+    "Mounts": []
+  }
+]

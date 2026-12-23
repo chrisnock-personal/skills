@@ -1,0 +1,23 @@
+# nft list ruleset (a normal host, nothing to report)
+table inet filter {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif lo accept
+		ct state { established, related } accept
+		iifname { "lo" } accept
+		icmp type echo-request accept
+		tcp flags syn accept
+		ip saddr 192.0.2.0/24 tcp dport 22 accept
+		ip saddr 192.0.2.0/24 tcp dport 443 accept
+	}
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+	chain output {
+		type filter hook output priority filter; policy drop;
+		oif lo accept
+		ct state { established, related } accept
+		icmp type echo-reply accept
+		tcp flags ack accept
+	}
+}

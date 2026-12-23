@@ -1,0 +1,38 @@
+[
+  {
+    "Id": "a172cedcae47474b615c54d510a5d84a8dea3032e958587430b413538be3f333",
+    "Name": "/app",
+    "Platform": "linux",
+    "RestartCount": 0,
+    "State": {
+      "Status": "exited",
+      "ExitCode": 1,
+      "OOMKilled": false
+    },
+    "Config": {
+      "Image": "example.com/app:1",
+      "Env": [],
+      "Cmd": [
+        "/app"
+      ],
+      "User": "",
+      "Labels": {
+        "com.docker.compose.service": "app"
+      }
+    },
+    "HostConfig": {
+      "RestartPolicy": {
+        "Name": "no"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {},
+      "Networks": {
+        "default": {}
+      }
+    },
+    "Mounts": []
+  }
+]

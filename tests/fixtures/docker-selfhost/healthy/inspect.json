@@ -1,0 +1,112 @@
+[
+  {
+    "Id": "4b5e57f6eb2f42b9039b3d1e13929295f231749c510cbe341cd68036d9af97e2",
+    "Name": "/web",
+    "Platform": "linux",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "ExitCode": 0,
+      "OOMKilled": false,
+      "Health": {
+        "Status": "healthy",
+        "Log": [
+          {
+            "ExitCode": 1,
+            "Output": "probe: ok"
+          }
+        ]
+      }
+    },
+    "Config": {
+      "Image": "example.com/app:1",
+      "Env": [
+        "APP_NAME=demo"
+      ],
+      "Cmd": [
+        "/app"
+      ],
+      "User": "",
+      "Labels": {
+        "com.docker.compose.service": "web"
+      }
+    },
+    "HostConfig": {
+      "RestartPolicy": {
+        "Name": "unless-stopped"
+      },
+      "Memory": 0,
+      "PortBindings": {
+        "8000/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "8080"
+          }
+        ]
+      }
+    },
+    "NetworkSettings": {
+      "Ports": {
+        "8000/tcp": [
+          {
+            "HostIp": "0.0.0.0",
+            "HostPort": "8080"
+          }
+        ]
+      },
+      "Networks": {
+        "front": {},
+        "back": {}
+      }
+    },
+    "Mounts": []
+  },
+  {
+    "Id": "7bdc25d1694ef984782a16f6f1710c1c6bc83ba7a131b515baf532bea021d011",
+    "Name": "/db",
+    "Platform": "linux",
+    "RestartCount": 0,
+    "State": {
+      "Status": "running",
+      "ExitCode": 0,
+      "OOMKilled": false,
+      "Health": {
+        "Status": "healthy",
+        "Log": [
+          {
+            "ExitCode": 1,
+            "Output": "probe: ok"
+          }
+        ]
+      }
+    },
+    "Config": {
+      "Image": "example.com/app:1",
+      "Env": [
+        "POSTGRES_DB=demo",
+        "POSTGRES_PASSWORD=changeme-demo"
+      ],
+      "Cmd": [
+        "/app"
+      ],
+      "User": "",
+      "Labels": {
+        "com.docker.compose.service": "db"
+      }
+    },
+    "HostConfig": {
+      "RestartPolicy": {
+        "Name": "no"
+      },
+      "Memory": 0,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {},
+      "Networks": {
+        "back": {}
+      }
+    },
+    "Mounts": []
+  }
+]

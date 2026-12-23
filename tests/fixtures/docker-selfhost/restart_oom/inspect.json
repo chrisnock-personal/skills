@@ -1,0 +1,38 @@
+[
+  {
+    "Id": "87eba76e7f3164534045ba922e7770fb58bbd14ad732bbf5ba6f11cc56989e6e",
+    "Name": "/worker",
+    "Platform": "linux",
+    "RestartCount": 7,
+    "State": {
+      "Status": "restarting",
+      "ExitCode": 137,
+      "OOMKilled": true
+    },
+    "Config": {
+      "Image": "example.com/app:1",
+      "Env": [],
+      "Cmd": [
+        "/app"
+      ],
+      "User": "",
+      "Labels": {
+        "com.docker.compose.service": "worker"
+      }
+    },
+    "HostConfig": {
+      "RestartPolicy": {
+        "Name": "always"
+      },
+      "Memory": 67108864,
+      "PortBindings": {}
+    },
+    "NetworkSettings": {
+      "Ports": {},
+      "Networks": {
+        "default": {}
+      }
+    },
+    "Mounts": []
+  }
+]

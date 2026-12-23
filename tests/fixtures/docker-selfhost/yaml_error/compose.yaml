@@ -1,0 +1,5 @@
+services:
+  web:
+    image: example.com/web:1
+    environment: &env
+      TOKEN: ZZ9PLURAL-LEAK-445566

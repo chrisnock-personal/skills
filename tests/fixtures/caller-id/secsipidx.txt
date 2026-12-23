@@ -1,0 +1,12 @@
+INVITE sip:+442079460002@198.51.100.2 SIP/2.0
+Via: SIP/2.0/UDP 192.0.2.1:5060;branch=z9hG4bK1
+From: <sip:+442079460001@example.com>;tag=1
+To: <sip:+442079460002@example.com>
+Call-ID: a1@example.com
+CSeq: 1 INVITE
+Contact: <sip:192.0.2.1>
+Max-Forwards: 70
+Date: Mon, 21 Dec 2026 19:54:21 GMT
+Identity: eyJhbGciOiJFUzI1NiIsInBwdCI6InNoYWtlbiIsInR5cCI6InBhc3Nwb3J0IiwieDV1IjoiaHR0cHM6Ly9jZXJ0LmV4YW1wbGUuY29tOjg0NDMvc3AucGVtIn0.eyJhdHRlc3QiOiJBIiwiZGVzdCI6eyJ0biI6WyI0NDIwNzk0NjAwMDIiXX0sImlhdCI6MTc5Nzg4Mjg2MSwib3JpZyI6eyJ0biI6IjQ0MjA3OTQ2MDAwMSJ9LCJvcmlnaWQiOiIwNjQ1NWIzMC03MWRhLTQ2MDgtYmRlOS0wMDc4MjU5ZTNhZmYifQ.LslA8yykVw2ryA4F_gRKWRTsmQ5wdPFHfh13rhRvzbPoOuN4zYW5k22lw4hlS2QxvacLJ5XEAEBPpfd5ysD4PQ;info=<https://cert.example.com:8443/sp.pem>;alg=ES256;ppt=shaken
+Content-Length: 0
+

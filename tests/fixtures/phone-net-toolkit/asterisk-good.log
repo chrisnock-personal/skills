@@ -1,0 +1,67 @@
+[2026-01-05 10:00:00] VERBOSE[100] res_pjsip_logger.c: <--- Received SIP request (500 bytes) from UDP:192.0.2.10:5060 --->
+INVITE sip:+442079460222@example.com SIP/2.0
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: good-1@example.com
+CSeq: 1 INVITE
+Content-Length: 100
+
+v=0
+o=- 1 1 IN IP4 192.0.2.10
+s=-
+c=IN IP4 192.0.2.10
+t=0 0
+m=audio 40000 RTP/AVP 8 101
+a=rtpmap:101 telephone-event/8000
+a=ptime:20
+a=sendrecv
+
+[2026-01-05 10:00:02] VERBOSE[100] res_pjsip_logger.c: <--- Transmitting SIP response (500 bytes) to UDP:192.0.2.10:5060 --->
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: good-1@example.com
+CSeq: 1 INVITE
+Content-Length: 100
+
+v=0
+o=- 1 1 IN IP4 198.51.100.20
+s=-
+c=IN IP4 198.51.100.20
+t=0 0
+m=audio 40000 RTP/AVP 8 101
+a=rtpmap:101 telephone-event/8000
+a=ptime:20
+a=sendrecv
+
+[2026-01-05 10:00:02] VERBOSE[100] res_pjsip_logger.c: <--- Received SIP request (500 bytes) from UDP:192.0.2.10:5060 --->
+ACK sip:+442079460222@example.com SIP/2.0
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK1
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: good-1@example.com
+CSeq: 1 ACK
+Content-Length: 0
+
+
+[2026-01-05 10:01:40] VERBOSE[100] res_pjsip_logger.c: <--- Received SIP request (500 bytes) from UDP:192.0.2.10:5060 --->
+BYE sip:+442079460222@example.com SIP/2.0
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK2
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: good-1@example.com
+CSeq: 2 BYE
+Content-Length: 0
+
+
+[2026-01-05 10:01:40] VERBOSE[100] res_pjsip_logger.c: <--- Transmitting SIP response (500 bytes) to UDP:192.0.2.10:5060 --->
+SIP/2.0 200 OK
+Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK2
+From: <sip:+442079460111@example.com>;tag=a1
+To: <sip:+442079460222@example.com>
+Call-ID: good-1@example.com
+CSeq: 2 BYE
+Content-Length: 0
+

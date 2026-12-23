@@ -1,0 +1,2 @@
+Filesystem 1024-blocks Used Available Capacity Mounted on
+/dev/sda1 100000000 40000000 60000000 40% /
