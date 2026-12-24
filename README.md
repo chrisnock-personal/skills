@@ -16,6 +16,11 @@ Skills for AI agents (Claude Code, Codex, Cursor and others that read the open [
 | [phone-system-certificates](skills/phone-system-certificates/SKILL.md) | Checks phone system certificates over SIP TLS and HTTPS or from files, read-only: expiry, wrong name, missing intermediate, wildcards, missing SNI, and a renewed certificate that is not in use yet |
 | [docker-selfhost-problem-finder](skills/docker-selfhost-problem-finder/SKILL.md) | Finds why a Docker, Podman or Compose app will not start or cannot be reached: port clashes, missing settings, volume permissions and SELinux labels, failing health checks, DNS and network-name mix-ups, loopback-only listen addresses, restart loops, full disks and wrong CPU images. Read-only; hides secret values |
 | [firewall-rule-review](skills/firewall-rule-review/SKILL.md) | Reviews nftables, iptables, pf or CSV firewall exports read-only: shadowed rules, allow-any, exposed management/SIP/database ports, unused chains |
+| [incident-report](skills/incident-report/SKILL.md) | Turns Linux and phone-system outage logs into one timeline and a blameless report draft, with a source line for every event and no guessed causes |
+| [sip-trace-cleaner](skills/sip-trace-cleaner/SKILL.md) | Prepares a SIP text log for sharing: fake numbers, names and addresses, secrets and free text dropped, with a list of changes. Text logs only; never promises a file is clean |
+| [app-store-checklist](skills/app-store-checklist/SKILL.md) | Checks App Store and Google Play listing text, image sizes and privacy label gaps before you submit. Offline; limits are dated |
+| [product-brief-writer](skills/product-brief-writer/SKILL.md) | Turns rough notes into a one-page brief and lists what the notes do not answer |
+| [design-token-exporter](skills/design-token-exporter/SKILL.md) | Exports the colours, fonts and spacing a project already uses as CSS variables, a Tailwind theme or JSON tokens, and shows nearly identical colours |
 
 Skills that drive one of my tools live in that tool's repo, next to the code they describe:
 
