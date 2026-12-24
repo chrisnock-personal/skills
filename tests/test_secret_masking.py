@@ -1,0 +1,105 @@
+"""Secret masking in the incident report and the docker problem finder. Every value here is made up."""
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "skills" / "incident-report" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "docker-selfhost-problem-finder" / "scripts"))
+
+import mask  # noqa: E402
+import redact  # noqa: E402
+
+PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD\n-----END RSA PRIVATE KEY-----"
+
+
+def report(text):
+    return mask.mask(text, share=False)
+
+
+def docker(text):
+    return redact.Redactor()(text)
+
+
+class IncidentMaskTests(unittest.TestCase):
+    def test_pass_setting_with_spaces_in_quotes(self):
+        out = report("DB_PASS='two words here'")
+        self.assertNotIn("two words", out)
+        self.assertIn("[hidden]", out)
+
+    def test_set_cookie_line(self):
+        out = report("Set-Cookie: sessionid=Ab12Cd34Ef56")
+        self.assertNotIn("Ab12Cd34Ef56", out)
+
+    def test_mysql_dash_p_value(self):
+        out = report("mysql -pExamplePw99 -h db.internal")
+        self.assertNotIn("ExamplePw99", out)
+
+    def test_curl_user_password(self):
+        out = report("curl -u admin:ExamplePw99 https://api.example.net/status")
+        self.assertNotIn("ExamplePw99", out)
+        self.assertIn("admin:", out)
+
+    def test_was_phrase_hides_value(self):
+        out = report("the password was ExamplePw99")
+        self.assertNotIn("ExamplePw99", out)
+
+    def test_escaped_quote_inside_quoted_value(self):
+        out = report('password="ab\\"cd-tail"')
+        self.assertNotIn("cd-tail", out)
+
+    def test_aws_access_key_id(self):
+        out = report("key id AKIAABCD1234EFGH5678 in use")
+        self.assertNotIn("AKIAABCD1234EFGH5678", out)
+
+    def test_pem_private_key_block(self):
+        out = report(PEM)
+        self.assertNotIn("MIIBOg", out)
+        self.assertNotIn("BEGIN RSA", out)
+
+    def test_slack_webhook_path(self):
+        out = report("posted to https://hooks.slack.com/services/T000/B000/exampleSecretPath")
+        self.assertNotIn("exampleSecretPath", out)
+
+    def test_pass_in_ordinary_prose_is_kept(self):
+        self.assertEqual(report("Please pass the test suite"), "Please pass the test suite")
+
+
+class DockerRedactTests(unittest.TestCase):
+    def test_mysql_dash_p_value(self):
+        out = docker("mysql -pExamplePw99 -h db")
+        self.assertNotIn("ExamplePw99", out)
+
+    def test_curl_user_password(self):
+        out = docker("curl -u admin:ExamplePw99 https://api.example.net")
+        self.assertNotIn("ExamplePw99", out)
+
+    def test_was_phrase_hides_value(self):
+        out = docker("the password was ExamplePw99")
+        self.assertNotIn("ExamplePw99", out)
+
+    def test_arrow_separator_hides_value(self):
+        out = docker("secret => ExamplePw99")
+        self.assertEqual(out, "secret => [hidden]")
+
+    def test_url_password_containing_at_sign(self):
+        out = docker("postgres://app:p@ss/word@db.example.net/x")
+        self.assertNotIn("ss/word", out)
+        self.assertNotIn("p@ss", out)
+
+    def test_pem_private_key_block(self):
+        out = docker(PEM)
+        self.assertNotIn("MIIBOg", out)
+        self.assertNotIn("BEGIN RSA", out)
+
+    def test_aws_access_key_id(self):
+        out = docker("key id AKIAABCD1234EFGH5678 in use")
+        self.assertNotIn("AKIAABCD1234EFGH5678", out)
+
+    def test_slack_webhook_path(self):
+        out = docker("https://hooks.slack.com/services/T000/B000/exampleSecretPath")
+        self.assertNotIn("exampleSecretPath", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,9 +10,18 @@ import re
 MARK = "[hidden]"
 MIN_VALUE = 4
 _SECRET_WORD = r"(?:pass(?:word|wd)?|passwd|pwd|secret|token|key|auth|credential|cred|login|cookie|dsn|session|private)"
-URL_CREDS = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)([^/\s@]*)@")
+URL_CREDS = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)([^\s]*)@")  # up to the last @, so p@ss/word@host is hidden whole
 BEARER = re.compile(r"(?i)\b(bearer|basic|token)(\s+)[A-Za-z0-9._~+/=:-]{6,}")
-KEY_VALUE = re.compile(r"(?i)([A-Za-z0-9_.\-]*" + _SECRET_WORD + r"[A-Za-z0-9_.\-]*)(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;&\"']+)")
+_QUOTED = r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'"
+KEY_VALUE = re.compile(r"(?i)([A-Za-z0-9_.\-]*" + _SECRET_WORD + r"[A-Za-z0-9_.\-]*)(\s*(?:=>|[=:])\s*)(" + _QUOTED + r"|[^\s,;&\"']+)")
+# "the password was SECRET": the word, then "was", then the value
+WAS_VALUE = re.compile(r"(?i)(\b[A-Za-z0-9_.\-]*" + _SECRET_WORD + r"[A-Za-z0-9_.\-]*)(\s+was\s+)(" + _QUOTED + r"|\S+)")
+# command lines: mysql -pVALUE and curl -u user:VALUE
+MYSQL_P = re.compile(r"(?i)(\bmysql(?:dump|admin)?\b[^\n;|&]*?\s-p)(\S+)")
+CURL_USER = re.compile(r"(?i)(\bcurl\b[^\n;|&]*?\s(?:-u\s*|--user[ =]))([^\s:]+:)(\S+)")
+PEM_KEY = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)")
+AWS_KEY_ID = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
+WEBHOOK = re.compile(r"(?i)((?:hooks\.slack\.com/services/|discord(?:app)?\.com/api/webhooks/))\S+")
 FLAG = re.compile(r"(?i)(--?[A-Za-z0-9_\-]*" + _SECRET_WORD + r"[A-Za-z0-9_\-]*)(=|\s+)([^\s\"']+)")
 NAME_LOOKS_SECRET = re.compile(r"(?i)" + _SECRET_WORD)
 # Whole words in a name (split at _ - . or spaces): DB_PW, SALT, ADMIN_PIN. "SPINNER" does not match "PIN".
@@ -55,10 +64,16 @@ class Redactor:
         text = str(text)
         for value in sorted(self.values, key=len, reverse=True):
             text = text.replace(value, MARK)
+        text = PEM_KEY.sub(MARK, text)
+        text = AWS_KEY_ID.sub(MARK, text)
+        text = WEBHOOK.sub(lambda m: m.group(1) + MARK, text)
+        text = MYSQL_P.sub(lambda m: m.group(1) + MARK, text)
+        text = CURL_USER.sub(lambda m: m.group(1) + m.group(2) + MARK, text)
         text = URL_CREDS.sub(lambda m: m.group(1) + MARK + "@", text)
         text = BEARER.sub(lambda m: m.group(1) + m.group(2) + MARK, text)
         text = JSON_PAIR.sub(lambda m: m.group(1) + "\"" + MARK + "\"", text)
         text = KEY_VALUE.sub(lambda m: m.group(1) + m.group(2) + MARK, text)
+        text = WAS_VALUE.sub(lambda m: m.group(1) + m.group(2) + MARK, text)
         text = FLAG.sub(lambda m: m.group(1) + m.group(2) + MARK, text)
         return text
 
