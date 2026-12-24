@@ -5,7 +5,7 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 
-from mask import mask
+from mask import hide_key_blocks, mask
 from readlogs import LogError, read, zone
 
 MAX_INPUT = 50 * 1024 * 1024
@@ -158,7 +158,8 @@ def main(argv=None):
             if os.path.getsize(path) > MAX_INPUT:
                 raise LogError("%s is over 50 MB: cut it to the outage first" % name)
             with open(path, errors="replace") as fh:
-                text = fh.read()
+                # Key blocks are hidden before the lines are split, so a block across lines is caught whole.
+                text = hide_key_blocks(fh.read())
             tz = zone(per_file[name]) if name in per_file else default
             lines, missed = read(text, shown, tz, a.year)
             if not lines:
