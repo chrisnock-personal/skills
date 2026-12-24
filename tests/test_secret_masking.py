@@ -8,6 +8,7 @@ sys.path.insert(0, str(ROOT / "skills" / "incident-report" / "scripts"))
 sys.path.insert(0, str(ROOT / "skills" / "docker-selfhost-problem-finder" / "scripts"))
 
 import mask  # noqa: E402
+from mask import hide_key_blocks  # noqa: E402
 import redact  # noqa: E402
 
 PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD\n-----END RSA PRIVATE KEY-----"
@@ -61,6 +62,30 @@ class IncidentMaskTests(unittest.TestCase):
         out = report("posted to https://hooks.slack.com/services/T000/B000/exampleSecretPath")
         self.assertNotIn("exampleSecretPath", out)
 
+    def test_quoted_mysql_password_with_spaces(self):
+        out = report("mysql -p'two words zz' -h db.internal")
+        self.assertNotIn("words", out)
+        self.assertNotIn("zz", out)
+
+    def test_quoted_curl_password_with_spaces(self):
+        out = report("curl -u admin:'pw with space' https://api.example.net")
+        self.assertNotIn("space", out)
+
+    def test_url_password_with_at_sign_is_hidden_in_share_mode(self):
+        out = mask.mask("postgres://u:p@sszz/wordzz@db/x", share=True)
+        self.assertNotIn("sszz", out)
+        self.assertNotIn("wordzz", out)
+
+    def test_key_block_with_timestamp_on_every_line(self):
+        text = ("Jan 1 10:00:00 host app: -----BEGIN RSA PRIVATE KEY-----\n"
+                "Jan 1 10:00:01 host app: MIIBOgIBAAJBAKj34GkxFhD\n"
+                "Jan 1 10:00:02 host app: -----END RSA PRIVATE KEY-----\n"
+                "Jan 1 10:00:03 host app: service restarted")
+        out = hide_key_blocks(text)
+        self.assertNotIn("MIIBOg", out)
+        self.assertNotIn("END RSA", out)
+        self.assertIn("service restarted", out)
+
     def test_pass_in_ordinary_prose_is_kept(self):
         self.assertEqual(report("Please pass the test suite"), "Please pass the test suite")
 
@@ -99,6 +124,21 @@ class DockerRedactTests(unittest.TestCase):
     def test_slack_webhook_path(self):
         out = docker("https://hooks.slack.com/services/T000/B000/exampleSecretPath")
         self.assertNotIn("exampleSecretPath", out)
+
+    def test_quoted_mysql_password_with_spaces(self):
+        out = docker("mysql -p'two words zz' -h db")
+        self.assertNotIn("words", out)
+        self.assertNotIn("zz'", out)
+
+    def test_url_password_stops_before_query_string(self):
+        out = docker("http://host.example.net/a?mail=bob@example.org")
+        self.assertIn("example.org", out)
+        self.assertIn("host.example.net", out)
+
+    def test_url_password_with_at_sign_and_query(self):
+        out = docker("postgres://u:p@sszz/wordzz@db/x?sslmode=require")
+        self.assertNotIn("sszz", out)
+        self.assertNotIn("wordzz", out)
 
 
 if __name__ == "__main__":

@@ -3,9 +3,17 @@ import ipaddress
 import re
 
 _QUOTED = r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
+# A whole private key block, over as many lines as it takes (an unterminated block is hidden to the end of the text).
+_PEM_BLOCK = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)")
+
+
+def hide_key_blocks(text):
+    """Call on the whole file before it is split into lines, so a key block is hidden even when each line has a timestamp."""
+    return _PEM_BLOCK.sub("[hidden]", text)
+
+
 _SECRET = [
-    # whole PEM private key blocks (an unterminated block is hidden to the end of the text)
-    (re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)"), "[hidden]"),
+    (_PEM_BLOCK, "[hidden]"),
     (re.compile(r"(?i)\b((?:proxy-|www-)?auth(?:orization|enticate)\s*:).*"), r"\1 [hidden]"),
     (re.compile(r"(?i)\b((?:set-)?cookie\s*:).*"), r"\1 [hidden]"),
     # AWS access key ids
@@ -13,15 +21,16 @@ _SECRET = [
     # chat and team webhook addresses carry their secret in the path
     (re.compile(r"(?i)((?:hooks\.slack\.com/services/|discord(?:app)?\.com/api/webhooks/))\S+"), r"\1[hidden]"),
     # command lines: mysql -pVALUE and curl -u user:VALUE
-    (re.compile(r"(?i)(\bmysql(?:dump|admin)?\b[^\n;|&]*?\s-p)(\S+)"), r"\1[hidden]"),
-    (re.compile(r"(?i)(\bcurl\b[^\n;|&]*?\s(?:-u\s*|--user[ =]))([^\s:]+:)(\S+)"), r"\1\2[hidden]"),
+    (re.compile(r"(?i)(\bmysql(?:dump|admin)?\b[^\n;|&]*?\s-p)(" + _QUOTED + r"|\S+)"), r"\1[hidden]"),
+    (re.compile(r"(?i)(\bcurl\b[^\n;|&]*?\s(?:-u\s*|--user[ =]))([^\s:]+:)(" + _QUOTED + r"|\S+)"), r"\1\2[hidden]"),
     # settings named PASS, such as DB_PASS='two words here' (only = : or => count, so "pass the test" is kept)
     (re.compile(r"(?i)\b((?:[\w.-]*[._-])?pass)([\"']?\s*(?:=>|[=:])\s*)(?![\[])(" + _QUOTED + r"|\S+)"), r"\1\2[hidden]"),
     # "pin" counts only as a whole word or a dot/dash/underscore segment, so "ping", "mapping" and "Stopping" are kept.
     (re.compile(r"(?i)\b((?:[\w.-]*(?:passw(?:or)?d|passwd|pwd|secret|token|api[_-]?key|psk|community)[\w.-]*"
                 r"|(?:[\w.-]*[._-])?pin(?![A-Za-z])))"
                 r"([\"']?\s*(?:=>|[=:])\s*|\s+(?:is|was)\s+|\s+)(?![\[])(" + _QUOTED + r"|\S+)"), r"\1\2[hidden]"),
-    (re.compile(r"(?i)((?:sips?:|://)[^\s/:@]+:)[^\s/@]+(@)"), r"\1[hidden]\2"),
+    # the password runs up to the last @ in the address, so p@ss/word@host is hidden whole
+    (re.compile(r"(?i)((?:sips?:|://)[^\s/:@]+:)[^\s]+(@)"), r"\1[hidden]\2"),
     (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9+/=._-]{8,}"), r"\1 [hidden]"),
     (re.compile(r"(inline:)\S+"), r"\1[hidden]"),
 ]
