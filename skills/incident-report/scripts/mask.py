@@ -22,7 +22,9 @@ _SECRET = [
     (re.compile(r"(?i)((?:hooks\.slack\.com/services/|discord(?:app)?\.com/api/webhooks/))\S+"), r"\1[hidden]"),
     # command lines: mysql -pVALUE and curl -u user:VALUE
     (re.compile(r"(?i)(\bmysql(?:dump|admin)?\b[^\n;|&]*?\s-p)(" + _QUOTED + r"|\S+)"), r"\1[hidden]"),
-    (re.compile(r"(?i)(\bcurl\b[^\n;|&]*?\s(?:-u\s*|--user[ =]))([^\s:]+:)(" + _QUOTED + r"|\S+)"), r"\1\2[hidden]"),
+    # a whole quoted argument: curl -u 'admin:two words'
+    (re.compile(r"(?i)(\bcurl\b[^\n;|&]*?\s(?:-u\s*|--user[ =]))([\"'])([^\s:\"']+:)[^\n]*?\2"), r"\1\2\3[hidden]\2"),
+    (re.compile(r"(?i)(\bcurl\b[^\n;|&]*?\s(?:-u\s*|--user[ =]))([^\s:]+:)(?!\[hidden\])(" + _QUOTED + r"|\S+)"), r"\1\2[hidden]"),
     # settings named PASS, such as DB_PASS='two words here' (only = : or => count, so "pass the test" is kept)
     (re.compile(r"(?i)\b((?:[\w.-]*[._-])?pass)([\"']?\s*(?:=>|[=:])\s*)(?![\[])(" + _QUOTED + r"|\S+)"), r"\1\2[hidden]"),
     # "pin" counts only as a whole word or a dot/dash/underscore segment, so "ping", "mapping" and "Stopping" are kept.
@@ -30,7 +32,7 @@ _SECRET = [
                 r"|(?:[\w.-]*[._-])?pin(?![A-Za-z])))"
                 r"([\"']?\s*(?:=>|[=:])\s*|\s+(?:is|was)\s+|\s+)(?![\[])(" + _QUOTED + r"|\S+)"), r"\1\2[hidden]"),
     # the password runs up to the last @ in the address, so p@ss/word@host is hidden whole
-    (re.compile(r"(?i)((?:sips?:|://)[^\s/:@]+:)[^\s]+(@)"), r"\1[hidden]\2"),
+    (re.compile(r"(?i)((?:sips?:|://)[^\s/:@]*:)[^\s]+(@)"), r"\1[hidden]\2"),
     (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9+/=._-]{8,}"), r"\1 [hidden]"),
     (re.compile(r"(inline:)\S+"), r"\1[hidden]"),
 ]

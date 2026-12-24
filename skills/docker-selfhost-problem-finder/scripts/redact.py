@@ -10,8 +10,8 @@ import re
 MARK = "[hidden]"
 MIN_VALUE = 4
 _SECRET_WORD = r"(?:pass(?:word|wd)?|passwd|pwd|secret|token|key|auth|credential|cred|login|cookie|dsn|session|private)"
-# Up to the last @ before any ? or #, so p@ss/word@host is hidden whole while a mail address in a query string is kept.
-URL_CREDS = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)([^\s?#]*)@")
+# Up to the last @ in the address, so p@ss/word@host, p?x@host and p#x@host are all hidden whole.
+URL_CREDS = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)([^\s]*)@")
 BEARER = re.compile(r"(?i)\b(bearer|basic|token)(\s+)[A-Za-z0-9._~+/=:-]{6,}")
 _QUOTED = r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'"
 KEY_VALUE = re.compile(r"(?i)([A-Za-z0-9_.\-]*" + _SECRET_WORD + r"[A-Za-z0-9_.\-]*)(\s*(?:=>|[=:])\s*)(" + _QUOTED + r"|[^\s,;&\"']+)")
@@ -19,7 +19,9 @@ KEY_VALUE = re.compile(r"(?i)([A-Za-z0-9_.\-]*" + _SECRET_WORD + r"[A-Za-z0-9_.\
 WAS_VALUE = re.compile(r"(?i)(\b[A-Za-z0-9_.\-]*" + _SECRET_WORD + r"[A-Za-z0-9_.\-]*)(\s+was\s+)(" + _QUOTED + r"|\S+)")
 # command lines: mysql -pVALUE and curl -u user:VALUE
 MYSQL_P = re.compile(r"(?i)(\bmysql(?:dump|admin)?\b[^\n;|&]*?\s-p)(" + _QUOTED + r"|\S+)")
-CURL_USER = re.compile(r"(?i)(\bcurl\b[^\n;|&]*?\s(?:-u\s*|--user[ =]))([^\s:]+:)(" + _QUOTED + r"|\S+)")
+# a whole quoted argument: curl -u 'admin:two words'
+CURL_USER_QUOTED = re.compile(r"(?i)(\bcurl\b[^\n;|&]*?\s(?:-u\s*|--user[ =]))([\"'])([^\s:\"']+:)[^\n]*?\2")
+CURL_USER = re.compile(r"(?i)(\bcurl\b[^\n;|&]*?\s(?:-u\s*|--user[ =]))([^\s:]+:)(?!\[hidden\])(" + _QUOTED + r"|\S+)")
 PEM_KEY = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)")
 AWS_KEY_ID = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 WEBHOOK = re.compile(r"(?i)((?:hooks\.slack\.com/services/|discord(?:app)?\.com/api/webhooks/))\S+")
@@ -69,6 +71,7 @@ class Redactor:
         text = AWS_KEY_ID.sub(MARK, text)
         text = WEBHOOK.sub(lambda m: m.group(1) + MARK, text)
         text = MYSQL_P.sub(lambda m: m.group(1) + MARK, text)
+        text = CURL_USER_QUOTED.sub(lambda m: m.group(1) + m.group(2) + m.group(3) + MARK + m.group(2), text)
         text = CURL_USER.sub(lambda m: m.group(1) + m.group(2) + MARK, text)
         text = URL_CREDS.sub(lambda m: m.group(1) + MARK + "@", text)
         text = BEARER.sub(lambda m: m.group(1) + m.group(2) + MARK, text)

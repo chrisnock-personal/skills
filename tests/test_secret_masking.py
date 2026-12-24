@@ -71,6 +71,27 @@ class IncidentMaskTests(unittest.TestCase):
         out = report("curl -u admin:'pw with space' https://api.example.net")
         self.assertNotIn("space", out)
 
+    def test_quoted_curl_argument_with_spaces_single_quotes(self):
+        out = report("curl -u 'admin:two words zz' https://api.example.net")
+        self.assertNotIn("words", out)
+        self.assertNotIn("zz'", out)
+
+    def test_quoted_curl_argument_with_spaces_double_quotes(self):
+        out = report('curl -u "admin:two words zz" https://api.example.net')
+        self.assertNotIn("words", out)
+        self.assertNotIn("zz\"", out)
+
+    def test_quoted_curl_argument_keeps_its_quotes(self):
+        self.assertEqual(report("curl -u 'admin:two words zz' https://api.example.net"),
+                         "curl -u 'admin:[hidden]' https://api.example.net")
+        self.assertEqual(report('curl -u "admin:two words zz" https://api.example.net'),
+                         'curl -u "admin:[hidden]" https://api.example.net')
+
+    def test_url_password_with_question_mark_or_hash_is_hidden(self):
+        self.assertNotIn("sszz", mask.mask("postgres://u:pa?sszz@db/x", share=False))
+        self.assertNotIn("sszz", mask.mask("postgres://u:pa#sszz@db/x", share=False))
+        self.assertNotIn("7zz", mask.mask("redis://:Qx?7zz@host.example.net:6379", share=False))
+
     def test_url_password_with_at_sign_is_hidden_in_share_mode(self):
         out = mask.mask("postgres://u:p@sszz/wordzz@db/x", share=True)
         self.assertNotIn("sszz", out)
@@ -130,10 +151,32 @@ class DockerRedactTests(unittest.TestCase):
         self.assertNotIn("words", out)
         self.assertNotIn("zz'", out)
 
-    def test_url_password_stops_before_query_string(self):
-        out = docker("http://host.example.net/a?mail=bob@example.org")
-        self.assertIn("example.org", out)
-        self.assertIn("host.example.net", out)
+    def test_quoted_curl_argument_keeps_its_quotes(self):
+        self.assertEqual(docker("curl -u 'admin:two words zz' https://api.example.net"),
+                         "curl -u 'admin:[hidden]' https://api.example.net")
+
+    def test_url_password_with_question_mark_is_hidden(self):
+        out = docker("postgres://u:pa?sszz@db/x")
+        self.assertNotIn("sszz", out)
+
+    def test_url_password_with_hash_is_hidden(self):
+        out = docker("postgres://u:pa#sszz@db/x")
+        self.assertNotIn("sszz", out)
+
+    def test_redis_password_with_question_mark_is_hidden(self):
+        out = docker("redis://:Qx?7zz@host.example.net:6379")
+        self.assertNotIn("7zz", out)
+        self.assertNotIn("Qx", out)
+
+    def test_quoted_curl_argument_with_spaces_single_quotes(self):
+        out = docker("curl -u 'admin:two words zz' https://api.example.net")
+        self.assertNotIn("words", out)
+        self.assertNotIn("zz'", out)
+
+    def test_quoted_curl_argument_with_spaces_double_quotes(self):
+        out = docker('curl -u "admin:two words zz" https://api.example.net')
+        self.assertNotIn("words", out)
+        self.assertNotIn("zz\"", out)
 
     def test_url_password_with_at_sign_and_query(self):
         out = docker("postgres://u:p@sszz/wordzz@db/x?sslmode=require")
