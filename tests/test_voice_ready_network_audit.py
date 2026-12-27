@@ -424,6 +424,20 @@ class Cli(Base):
         self.assertIn("SIP helper off", out)
         self.assertIn("UDP timeout 120s, not shorter than the 30s keepalive", out)
 
+    def test_untagged_audio_beside_tagged_audio_is_needs_work(self):
+        tagged = rtp_run(0x2001, 100, vlan=100)
+        untagged = rtp_run(0x2002, 100, vlan=None)
+        pcap = write_pcap(self.path("mixed.pcap"), sorted(tagged + untagged + [(0.0, sip_frame(invite(), dscp=24))]))
+        code, out = run("--near", pcap, "--voice-vlan", "100")
+        self.assertEqual(code, 1, out)
+        self.assertIn("100 audio packet(s) carry no VLAN tag", out)
+        self.assertNotIn("all audio on VLAN 100", out)
+
+    def test_all_tagged_audio_on_the_voice_vlan_is_fine(self):
+        pcap = write_pcap(self.path("all.pcap"), sorted(rtp_run(0x2003, 100, vlan=100) + [(0.0, sip_frame(invite(), dscp=24))]))
+        _, out = run("--near", pcap, "--voice-vlan", "100")
+        self.assertIn("all audio on VLAN 100", out)
+
     def test_wrong_voice_vlan_needs_work(self):
         code, out = run("--near", self.good_near(), "--voice-vlan", "30")
         self.assertEqual(code, 1)
