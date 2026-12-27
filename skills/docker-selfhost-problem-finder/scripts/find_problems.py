@@ -72,6 +72,8 @@ def live_read(engine, R, unchecked):
         ok, text, err = run([engine, "inspect"] + ids)
         if ok:
             data["containers"] = model.containers_from_inspect(text)
+            for c in data["containers"]:
+                c["read_live"] = True  # folder labels are read on this computer only for these (#30)
         else:
             unchecked.append(rules._f(rules.UNCHECKED, "live state", engine, R.short(err), "inspect failed", ""))
     images = sorted({c["image"] for c in data["containers"] if c["image"]})

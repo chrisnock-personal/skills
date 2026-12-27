@@ -259,6 +259,59 @@ class ReadOnly(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class PodmanMountLabels(unittest.TestCase):
+    """#30: Podman inspect hides :z/:Z, so the folder's own SELinux type decides."""
+
+    def check(self, labels):
+        import mount_rules
+        from unittest import mock
+        containers = [{"name": "web", "runtime": "podman", "read_live": True, "mounts": [
+            {"type": "bind", "source": src, "destination": "/data", "mode": ""} for src in labels]}]
+        with mock.patch.object(mount_rules, "folder_label", side_effect=lambda p: labels[p]):
+            return mount_rules.check(containers, {}, {"selinux": "Enforcing"}, None)
+
+    def check_with(self, labels, **flags):
+        import mount_rules
+        from unittest import mock
+        container = {"name": "web", "runtime": "podman", "mounts": [
+            {"type": "bind", "source": src, "destination": "/data", "mode": ""} for src in labels]}
+        container.update(flags)
+        with mock.patch.object(mount_rules, "folder_label", side_effect=lambda p: labels[p]):
+            return mount_rules.check([container], {}, {"selinux": "Enforcing"}, None)
+
+    def test_folder_labelled_container_file_t_is_not_a_finding(self):
+        out = self.check({"/srv/a": "container_file_t"})
+        self.assertFalse([f for f in out if f["status"] != "fine"], out)
+
+    def test_folder_with_another_label_names_the_gap(self):
+        out = self.check({"/srv/a": "container_file_t", "/srv/b": "user_home_t"})
+        work = [f for f in out if f["status"] == "needs work"]
+        self.assertEqual(len(work), 1, out)
+        self.assertIn("/srv/b", work[0]["evidence"])
+
+    def test_unreadable_folder_stays_could_not_be_checked(self):
+        out = self.check({"/srv/a": None})
+        self.assertTrue(any(f["status"] == "could not be checked" for f in out), out)
+
+    def test_saved_inspect_does_not_use_this_computers_labels(self):
+        # #46: saved --inspect data may come from another host, so a local label must not decide.
+        out = self.check_with({"/srv/a": "user_home_t"})
+        self.assertFalse([f for f in out if f["status"] == "needs work"], out)
+        self.assertTrue(any(f["status"] == "could not be checked" for f in out), out)
+
+    def test_live_container_still_uses_folder_label(self):
+        out = self.check_with({"/srv/b": "user_home_t"}, read_live=True)
+        self.assertEqual(len([f for f in out if f["status"] == "needs work"]), 1, out)
+
+    def test_privileged_container_is_not_flagged(self):
+        out = self.check_with({"/srv/b": "user_home_t"}, read_live=True, privileged=True)
+        self.assertFalse([f for f in out if f["status"] == "needs work"], out)
+
+    def test_label_disable_container_is_not_flagged(self):
+        out = self.check_with({"/srv/b": "user_home_t"}, read_live=True, security_opt=["label=disable"])
+        self.assertFalse([f for f in out if f["status"] == "needs work"], out)
+
+
 class InputGuards(unittest.TestCase):
     """#33: an empty or unreadable df is not reported as fine. #37: malformed input exits 2, not a traceback."""
 
