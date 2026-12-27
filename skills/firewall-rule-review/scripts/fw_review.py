@@ -476,7 +476,8 @@ def nft_base_chains(text):
 IPT_FLAG = {"-p": "proto", "--protocol": "proto", "-s": "src", "--source": "src", "-d": "dst",
             "--destination": "dst", "--dport": "dport", "--dports": "dport", "--destination-port": "dport",
             "--sport": "sport", "--sports": "sport", "--source-port": "sport", "-i": "iface",
-            "--in-interface": "iface", "-o": "iface", "--out-interface": "iface", "--state": "state", "--ctstate": "state", "-j": "target"}
+            "--in-interface": "iface", "-o": "iface", "--out-interface": "iface", "--state": "state", "--ctstate": "state", "-j": "target",
+            "-g": "target", "--goto": "target"}  # -g is a goto: its chain is read like a jump (#36)
 IPT_MODULES = {"tcp", "udp", "multiport", "conntrack", "state", "icmp", "icmp6", "comment", "limit",
                "pkttype", "addrtype"}
 IPT_HARMLESS = {"--comment"}
@@ -688,7 +689,14 @@ def csv_addrs(value):
 
 
 def parse_csv(text):
-    rows = list(csv.DictReader(io.StringIO(text.lstrip("\ufeff"))))
+    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
+    names = {(k or "").strip().lower() for k in (reader.fieldnames or [])}
+    if "action" not in names:
+        # Not a CSV rule list (iptables -S, ufw, plain text). Reporting "0 findings" for it
+        # would look like a reviewed, clean ruleset, so refuse it by name (#31).
+        raise ValueError("unrecognised format: expected a CSV with an action column "
+                         "(nftables, iptables-save and pf exports are detected automatically)")
+    rows = list(reader)
     rules = []
     for no, row in enumerate(rows, 2):
         row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
@@ -899,6 +907,14 @@ def main(argv=None):
         print("error: cannot read %s: %s" % (a.file, e), file=sys.stderr)
         return 2
     fmt = find_format(text) if a.format == "auto" else a.format
+    try:
+        return _review_text(text, fmt, a)
+    except (ValueError, csv.Error, RecursionError, MemoryError) as e:
+        print("error: %s" % (e or "input could not be read"), file=sys.stderr)
+        return 2
+
+
+def _review_text(text, fmt, a):
     structures = {}
     if fmt == "nftables":
         rules, sets, policies = parse_nftables(text)
