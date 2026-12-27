@@ -92,13 +92,19 @@ def check_streams(rep, label, s, clock, voice_vlan):
                     len(streams) - len(checked), rtp_quality.MIN_PACKETS))
     if voice_vlan is not None:
         vlans = {e["vlan"] for pkts in s["rtp"].values() for e in pkts if e["vlan"] is not None}
+        # Untagged audio next to tagged audio is not "all on the voice VLAN": count it and say so (#34).
+        untagged = sum(1 for pkts in s["rtp"].values() for e in pkts if e["vlan"] is None)
         area = "Voice VLAN, %s" % label
         if not vlans:
             rep.add(area, NOT, "no VLAN tags on audio; the capture was taken untagged")
-        elif vlans - {voice_vlan}:
-            rep.add(area, NEEDS, "audio seen on VLAN(s) %s, voice VLAN is %d" % (
-                ", ".join(str(v) for v in sorted(vlans)), voice_vlan),
-                "Put phone audio on the voice VLAN and tag it on the phone port and trunk.")
+        elif (vlans - {voice_vlan}) or untagged:
+            parts = []
+            if vlans - {voice_vlan}:
+                parts.append("audio seen on VLAN(s) %s" % ", ".join(str(v) for v in sorted(vlans - {voice_vlan})))
+            if untagged:
+                parts.append("%d audio packet(s) carry no VLAN tag" % untagged)
+            rep.add(area, NEEDS, "%s; voice VLAN is %d" % ("; ".join(parts), voice_vlan),
+                    "Put phone audio on the voice VLAN and tag it on the phone port and trunk.")
         else:
             rep.add(area, FINE, "all audio on VLAN %d" % voice_vlan)
     return streams
