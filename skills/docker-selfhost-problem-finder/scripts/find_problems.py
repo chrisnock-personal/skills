@@ -272,7 +272,12 @@ def exit_code(findings):
 
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    R, m, findings = build(args)
+    try:
+        R, m, findings = build(args)
+    except (ValueError, RecursionError, MemoryError, OSError) as e:
+        # Malformed input (for example JSON nested too deeply) exits 2 with one line, not a traceback (#37).
+        print("error: the input could not be read (%s)" % (e.__class__.__name__,), file=sys.stderr)
+        return 2
     if args.json:
         text = json.dumps({"findings": findings}, indent=2)
     else:
