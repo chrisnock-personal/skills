@@ -663,5 +663,38 @@ class ReTrialFalseNegatives(Regressions):
         self.assertNotIn(11, self.by_line())
 
 
+class InputGuards(unittest.TestCase):
+    """#31: text that is not a rule list is refused, never reported as clean. #36: -g is a jump. #37: bad input exits 2."""
+
+    def write(self, text):
+        fh = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
+        fh.write(text)
+        fh.close()
+        self.addCleanup(os.unlink, fh.name)
+        return fh.name
+
+    def test_iptables_s_output_is_refused_not_read_as_clean_csv(self):
+        path = self.write("-P INPUT ACCEPT\n-A INPUT -p tcp -m tcp --dport 3306 -j ACCEPT\n")
+        code, out = run(path)
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+
+    def test_csv_without_an_action_column_is_refused(self):
+        path = self.write("Rule,Policy,Source Address,Service\n1,Allow,any,3306\n")
+        self.assertEqual(run(path)[0], 2)
+
+    def test_goto_is_followed_to_the_database_port(self):
+        path = self.write("*filter\n:INPUT DROP [0:0]\n:X - [0:0]\n-A INPUT -g X\n"
+                          "-A X -p tcp --dport 3306 -j ACCEPT\nCOMMIT\n")
+        code, out = run(path)
+        self.assertEqual(code, 1)
+        self.assertIn("3306", out)
+        self.assertNotIn("never referenced", out)
+
+    def test_a_very_long_csv_field_exits_2_without_a_traceback(self):
+        path = self.write("action,dst\nallow," + "x" * 200000 + "\n")
+        self.assertEqual(run(path)[0], 2)
+
+
 if __name__ == "__main__":
     unittest.main()
