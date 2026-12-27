@@ -249,8 +249,10 @@ def chain_findings(chain, now, warn_days, fail_days, sip):
             found.append(("warn", "The certificates are not sent in order. Some phones cannot put them together."))
         rest.remove(parent)
         top = parent
+        # The root at the top of the chain has its dates checked too: an expired root
+        # makes the chain fail even though every certificate below it is in date (#32).
+        found += [f for f in date_findings(parent, now, warn_days, fail_days, "The authority certificate %s" % parent["subject"]) if f[0] != "ok"]
         if not self_signed(parent):
-            found += [f for f in date_findings(parent, now, warn_days, fail_days, "The authority certificate %s" % parent["subject"]) if f[0] != "ok"]
             found += strength_findings(parent, sip, leaf=False)
     if rest:
         found.append(("info", "%d certificate(s) in the chain do not belong to it." % len(rest)))
