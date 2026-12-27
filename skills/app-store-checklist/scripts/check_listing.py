@@ -118,8 +118,9 @@ def main(argv=None):
         if not {"apple", "google"} & set(listing):
             raise ValueError("no apple or google section")
         bad, todo = check(listing, os.path.dirname(os.path.abspath(a.listing)))
-    except (OSError, ValueError, TypeError, AttributeError) as e:
-        print("Could not read the listing: %s" % e)
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError) as e:
+        # RecursionError: JSON nested too deeply is bad input, not a crash (#37).
+        print("Could not read the listing: %s" % (e or e.__class__.__name__))
         return 2
     print("Limits last checked %s. Stores change them." % CHECKED)
     for x in bad:

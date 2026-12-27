@@ -54,6 +54,11 @@ class Store(unittest.TestCase):
         (self.d / "l.json").write_text(json.dumps(self.good))
         self.assertEqual(cl.main([str(self.d / "l.json")]), 0)
 
+    def test_deeply_nested_json_is_bad_input_not_a_traceback(self):
+        """#37: JSON nested past the parser's depth limit exits 2."""
+        (self.d / "deep.json").write_text("[" * 100000 + "]" * 100000)
+        self.assertEqual(cl.main([str(self.d / "deep.json")]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -53,8 +53,14 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("notes")
     a = p.parse_args(argv)
-    with open(a.notes, encoding="utf-8", errors="replace") as h:
-        out, other = sort_notes(h.read())
+    try:
+        with open(a.notes, encoding="utf-8", errors="replace") as h:
+            text = h.read()
+    except OSError as e:
+        # A missing path or a folder is bad input: one line and exit 2, not a traceback (#37).
+        print("Could not read the notes: %s" % (e.strerror or e.__class__.__name__), file=sys.stderr)
+        return 2
+    out, other = sort_notes(text)
     if not other and not any(out.values()):
         print("The notes are empty. No brief written.")
         return 2
