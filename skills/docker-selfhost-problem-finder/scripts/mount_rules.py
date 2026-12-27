@@ -26,23 +26,34 @@ def folder_label(path):
     return parts[2] if len(parts) >= 3 else None
 
 
+def _unconfined(c):
+    """--privileged or label=disable: SELinux labels do not restrict the container (#30)."""
+    opts = [o.replace(" ", "").lower() for o in c.get("security_opt") or []]
+    return bool(c.get("privileged")) or any(o in ("label=disable", "label:disable") for o in opts)
+
+
 def check(containers, services, model_data, R):
     out = []
     selinux = model_data.get("selinux")
     if containers:
-        units = [(c["name"], c["mounts"], c.get("runtime")) for c in containers]
+        units = [(c["name"], c["mounts"], c.get("runtime"), c) for c in containers]
     else:
-        units = [(n, svc.get("mounts") or [], None) for n, svc in services.items()]
-    for name, mounts, runtime in units:
+        units = [(n, svc.get("mounts") or [], None, {}) for n, svc in services.items()]
+    for name, mounts, runtime, info in units:
         binds = [m for m in mounts if m.get("type") == "bind"]
         if not binds:
             continue
         bare = [m for m in binds if not _labelled(m)]
-        if selinux == "Enforcing" and bare and runtime == "podman":
+        if selinux == "Enforcing" and bare and _unconfined(info):
+            out.append(rules._f(rules.FINE, "SELinux labels", name,
+                                "run is privileged or has label=disable, so SELinux labels do not restrict it"))
+        elif selinux == "Enforcing" and bare and runtime == "podman":
             # Podman's inspect never records :z or :Z, so a labelled mount looks bare. The folder's own
             # label tells them apart: container_file_t means it was labelled; another type is a real gap (#30).
-            wrong = [m for m in bare if (folder_label(m.get("source")) or CONTAINER_LABEL) != CONTAINER_LABEL]
-            unknown = [m for m in bare if folder_label(m.get("source")) is None]
+            # Folder labels are read only for containers read live here; saved --inspect data may come from another host.
+            live = bool(info.get("read_live"))
+            wrong = [m for m in bare if live and (folder_label(m.get("source")) or CONTAINER_LABEL) != CONTAINER_LABEL]
+            unknown = [m for m in bare if not live or folder_label(m.get("source")) is None]
             if wrong:
                 out.append(rules._f(rules.WORK, "SELinux labels", name,
                                     "%d bind folder(s) are not labelled for containers (%s) and the run has no :z or :Z" % (
@@ -51,7 +62,8 @@ def check(containers, services, model_data, R):
                                     "Add :Z (private to this container) or :z (shared) to each bind volume, then recreate the container."))
             if unknown:
                 out.append(rules._f(rules.UNCHECKED, "SELinux labels", name,
-                                    "SELinux is enforcing, but Podman inspect does not record :z/:Z and the folder label cannot be read here",
+                                    "SELinux is enforcing, but Podman inspect does not record :z/:Z and the folder label cannot be read here"
+                                if live else "saved inspect data does not record :z/:Z, and folder labels are not read from saved data",
                                     "a correctly labelled mount looks unlabelled in this data",
                                     "On the host run `ls -Z` on each bind folder (it should show container_file_t), or check the :Z in the run command."))
         elif selinux == "Enforcing" and bare:

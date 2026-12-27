@@ -94,6 +94,8 @@ def container_from_inspect(d):
         "health_output": (logs[-1].get("Output") if logs and isinstance(logs[-1], dict) else "") or "",
         "ports": _ports(d),
         "env": env,
+        "privileged": bool(host.get("Privileged")),
+        "security_opt": [str(x) for x in host.get("SecurityOpt") or []],
         "runtime": "podman" if ("OCIRuntime" in d or "ConmonPidFile" in d) else "docker",
         "mounts": [{"type": m.get("Type") or "", "source": m.get("Source") or "",
                     "destination": m.get("Destination") or "", "mode": m.get("Mode") or ""}
