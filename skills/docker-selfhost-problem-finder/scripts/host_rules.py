@@ -5,9 +5,12 @@ import rules
 def disk(model_data, R):
     out = []
     for label, table in (("disk space", model_data.get("disk")), ("inode count", model_data.get("inodes"))):
-        if table is None:
-            out.append(rules._f(rules.UNCHECKED, label, "host", "no `df` output was given or read", "",
-                          "Run `df -PT` and `df -iPT` and pass the output with --df or --df-inodes."))
+        if table is None or not table:
+            # An empty or unreadable df (for example "Permission denied") lists no filesystem,
+            # so "all below 95%" would be a claim about nothing (#33).
+            why = "no `df` output was given or read" if table is None else "the `df` output lists no filesystem"
+            out.append(rules._f(rules.UNCHECKED, label, "host", why, "",
+                          "Run `df -PT` and `df -iPT` as a user who can read every mount, and pass the output with --df or --df-inodes."))
             continue
         full = {m: p for m, p in table.items() if p >= 95}
         if full:

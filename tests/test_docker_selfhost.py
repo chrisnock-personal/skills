@@ -265,10 +265,19 @@ class PodmanMountLabels(unittest.TestCase):
     def check(self, labels):
         import mount_rules
         from unittest import mock
-        containers = [{"name": "web", "runtime": "podman", "mounts": [
+        containers = [{"name": "web", "runtime": "podman", "read_live": True, "mounts": [
             {"type": "bind", "source": src, "destination": "/data", "mode": ""} for src in labels]}]
         with mock.patch.object(mount_rules, "folder_label", side_effect=lambda p: labels[p]):
             return mount_rules.check(containers, {}, {"selinux": "Enforcing"}, None)
+
+    def check_with(self, labels, **flags):
+        import mount_rules
+        from unittest import mock
+        container = {"name": "web", "runtime": "podman", "mounts": [
+            {"type": "bind", "source": src, "destination": "/data", "mode": ""} for src in labels]}
+        container.update(flags)
+        with mock.patch.object(mount_rules, "folder_label", side_effect=lambda p: labels[p]):
+            return mount_rules.check([container], {}, {"selinux": "Enforcing"}, None)
 
     def test_folder_labelled_container_file_t_is_not_a_finding(self):
         out = self.check({"/srv/a": "container_file_t"})
@@ -283,6 +292,55 @@ class PodmanMountLabels(unittest.TestCase):
     def test_unreadable_folder_stays_could_not_be_checked(self):
         out = self.check({"/srv/a": None})
         self.assertTrue(any(f["status"] == "could not be checked" for f in out), out)
+
+    def test_saved_inspect_does_not_use_this_computers_labels(self):
+        # #46: saved --inspect data may come from another host, so a local label must not decide.
+        out = self.check_with({"/srv/a": "user_home_t"})
+        self.assertFalse([f for f in out if f["status"] == "needs work"], out)
+        self.assertTrue(any(f["status"] == "could not be checked" for f in out), out)
+
+    def test_live_container_still_uses_folder_label(self):
+        out = self.check_with({"/srv/b": "user_home_t"}, read_live=True)
+        self.assertEqual(len([f for f in out if f["status"] == "needs work"]), 1, out)
+
+    def test_privileged_container_is_not_flagged(self):
+        out = self.check_with({"/srv/b": "user_home_t"}, read_live=True, privileged=True)
+        self.assertFalse([f for f in out if f["status"] == "needs work"], out)
+
+    def test_label_disable_container_is_not_flagged(self):
+        out = self.check_with({"/srv/b": "user_home_t"}, read_live=True, security_opt=["label=disable"])
+        self.assertFalse([f for f in out if f["status"] == "needs work"], out)
+
+
+class InputGuards(unittest.TestCase):
+    """#33: an empty or unreadable df is not reported as fine. #37: malformed input exits 2, not a traceback."""
+
+    def run_with(self, df_text, inspect_text=None):
+        tmp = tempfile.mkdtemp(prefix="dsp-guard-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        df = os.path.join(tmp, "df.txt")
+        Path(df).write_text(df_text, encoding="utf-8")
+        compose = os.path.join(tmp, "compose.yaml")
+        Path(compose).write_text("services:\n  web:\n    image: nginx:1.27\n", encoding="utf-8")
+        args = [sys.executable, str(SKILL / "find_problems.py"), "--compose", compose, "--df", df,
+                "--host-arch", "x86_64", "--selinux", "Enforcing", "--json"]
+        if inspect_text is not None:
+            ins = os.path.join(tmp, "inspect.json")
+            Path(ins).write_text(inspect_text, encoding="utf-8")
+            args += ["--inspect", ins]
+        return subprocess.run(args, capture_output=True, text=True, timeout=120)
+
+    def test_empty_df_is_not_reported_as_fine(self):
+        proc = self.run_with("df: cannot access: Permission denied\n")
+        found = json.loads(proc.stdout)["findings"]
+        disk = [f for f in found if f["check"] == "disk space"]
+        self.assertTrue(disk, found)
+        self.assertFalse(any(f["status"] == "fine" for f in disk), disk)
+
+    def test_deeply_nested_json_exits_2_with_one_line(self):
+        proc = self.run_with("Filesystem Type 1024-blocks Used Available Capacity Mounted on\n", "[" * 100000)
+        self.assertEqual(proc.returncode, 2, proc.stderr[-300:])
+        self.assertNotIn("Traceback", proc.stderr)
 
 
 if __name__ == "__main__":

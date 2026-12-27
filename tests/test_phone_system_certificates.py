@@ -567,5 +567,19 @@ class Command(Base):
             self.assertLess(len(text), 20 * 1024)
 
 
+class ExpiredAuthority(Base):
+    """#32: an expired authority fails the file check, even when the leaf is in date."""
+
+    def test_expired_ca_given_with_ca_is_a_fail(self):
+        expired = self.m.make("Example Expired Root", None, "root", ca=True, days=(-900, -3))
+        leaf = self.m.make(NAME, key="leaf", by=(expired, "root"))
+        code, results, err = run("file", leaf, "--name", NAME, "--ca", expired)
+        self.assertEqual(err, "")
+        self.assertEqual(code, 1, results)
+        levels = [f["level"] for f in results[0]["findings"]]
+        self.assertIn("fail", levels, results[0]["findings"])
+        self.assertTrue(any("Example Expired Root expired" in f["text"] for f in results[0]["findings"]))
+
+
 if __name__ == "__main__":
     unittest.main()

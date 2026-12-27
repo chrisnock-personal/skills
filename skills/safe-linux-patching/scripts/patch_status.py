@@ -415,6 +415,10 @@ def check_zypper(host, rep, refresh):
     rep["updates"] = parse_zypper_updates(out)
     rc, out = host.run(z + ["list-patches"])
     patches = parse_zypper_patches(out) if rc == 0 else []
+    if rc != 0:
+        # "0 security patches" would be a false all clear: say it is unknown (#35).
+        rep["patches_unknown"] = True
+        rep["warnings"].append("zypper list-patches failed (exit %d): security patches could not be checked" % rc)
     rep["patches"] = patches
     if any(p["restart"] for p in patches):
         rep["warnings"].append("a pending patch needs a reboot once applied")
@@ -479,7 +483,7 @@ def exit_code(rep):
     pending = c["updates"] or c["security_patches"] or unexpected_kept
     # An unknown reboot answer is not an all clear: exit 1 so a fleet summary
     # cannot mistake it for a clean host.
-    attention = pending or rep["services_to_restart"] or rep["reboot"]["required"] is not False
+    attention = pending or rep["services_to_restart"] or rep["reboot"]["required"] is not False or rep.get("patches_unknown")
     return 1 if attention else 0
 
 
@@ -492,7 +496,7 @@ def render_text(rep):
     out.append("%s  %s  [%s]" % (rep["host"], rep["os"] or "?", rep["family"] or "?"))
     out.append("updates: %d (security %d, kernel %d)%s" % (
         c["updates"], c["security"], c["kernel"],
-        "  security patches: %d" % c["security_patches"] if rep["family"] == "zypper" else ""))
+        "  security patches: %s" % ("unknown" if rep.get("patches_unknown") else c["security_patches"]) if rep["family"] == "zypper" else ""))
     for u in sorted(rep["updates"], key=lambda u: (u["kind"] != "security", u["name"])):
         out.append(("  %-9s %-32s %s -> %s %s" % (u["kind"], u["name"], u["current"] or "-",
                                                   u["available"], u["severity"])).rstrip())
@@ -520,12 +524,14 @@ def summarize(paths):
             with open(p, encoding="utf-8") as fh:
                 r = json.load(fh)
             n = (lambda v: str(v)) if r["ok"] else (lambda v: "?")  # could not check
+            security = "?" if r.get("patches_unknown") else n(r["counts"]["security"] + r["counts"]["security_patches"])
             rows.append((r["host"], r["family"] or "?", n(r["counts"]["updates"]),
-                         n(r["counts"]["security"] + r["counts"]["security_patches"]),
+                         security,
                          str(r["counts"]["held"]), yesno(r["reboot"]["required"]),
                          str(len(r["services_to_restart"])), str(len(r["warnings"]))))
             worst = max(worst, exit_code(r))
-        except (OSError, ValueError, KeyError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+            # A report that is not a JSON object (for example a list) is bad input, not a crash (#37).
             rows.append((os.path.basename(p), "ERROR", "-", "-", "-", "-", "-", type(exc).__name__))
             worst = 3
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]

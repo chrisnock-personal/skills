@@ -250,6 +250,8 @@ def check_file(path, options, now):
     found += links
     root = next((r for r in known_roots(options.ca) if r["sha256"] == top["sha256"] or issued(r, top)), None)
     if root:
+        # A known authority (for example the --ca file) is date-checked as well: an expired one is a fail (#32).
+        found += [f for f in date_findings(root, now, options.warn_days, options.fail_days, "The authority %s" % root["subject"]) if f[0] != "ok"]
         found.append(("ok", "The chain leads to %s, an authority known here. This compares names and key ids; a file check does not test the signatures." % root["subject"]))
     elif self_signed(leaf):
         found.append(("warn", SELF))

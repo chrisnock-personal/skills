@@ -41,5 +41,19 @@ class Brief(unittest.TestCase):
         self.assertEqual(br.main([str(f)]), 2)
 
 
+class BadPaths(unittest.TestCase):
+    """#37: a missing path or a folder is one line and exit 2, never a traceback."""
+
+    def test_missing_path_and_folder_exit_2(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            for path in (str(pathlib.Path(d) / "missing.txt"), d):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(br.main([path]), 2)
+                self.assertIn("Could not read the notes", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
