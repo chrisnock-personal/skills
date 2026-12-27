@@ -113,6 +113,14 @@ fi
 args=(--squash --subject "$subject" --body "$body" --match-head-commit "$oid")
 [ -n "$AUTHOR" ] && args+=(--author-email "$AUTHOR")
 gh pr merge -R "$R" "$N" "${args[@]}"
+# A repo with a merge queue accepts the request but only queues the PR. Deleting
+# the head branch then would close the PR, so keep everything until it is merged.
+merged_state=$(gh pr view -R "$R" "$N" --json state --jq .state)
+if [ "$merged_state" != MERGED ]; then
+  echo "$R#$N is queued, not merged yet (state $merged_state): branch $head kept, nothing else changed." \
+       "Re-run this script with the same PR once it has merged to delete the branch."
+  exit 0
+fi
 bad=0 stuck=""
 for d in $deps; do
   if gh pr edit -R "$R" "$d" --base "$base" >/dev/null; then echo "retargeted #$d to $base"
