@@ -54,6 +54,7 @@ case "$1 $2" in
     case "$*" in
       *"--json commits"*) printf 'Fix it\n\nBody\n\nCo-authored-by: Claude <noreply@anthropic.com>\n' ;;
       *mergeCommit*) echo deadbeefcafe ;;
+      *"--json state --jq .state"*) echo "${FAKE_STATE:-MERGED}" ;;
       *"--json title"*) echo 'Fix C:\path' ;;
       *) printf 'OPEN\tfalse\tfeature\tmain\tabc1234567\t%s\n' "${FAKE_CROSS:-false}" ;;
     esac ;;
@@ -156,6 +157,14 @@ class MergeFlowTests(unittest.TestCase):
         r, calls = self.merge("--strip", "[")
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertFalse([c for c in calls if c.startswith("pr merge")])
+
+    def test_queued_pr_keeps_its_branch(self):
+        # A merge queue accepts the merge but only queues it; the branch must stay.
+        r, calls = self.merge(fake_state="QUEUED")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("queued, not merged yet", r.stdout)
+        self.assertFalse([c for c in calls if c.startswith("api -X DELETE")])
+        self.assertFalse([c for c in calls if c.startswith("api repos/owner/repo/commits")])
 
     def test_failed_merge_changes_nothing(self):
         r, calls = self.merge(fake_merge_rc=1)
