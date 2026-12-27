@@ -426,5 +426,37 @@ class Output(unittest.TestCase):
         self.assertEqual(code, 3)
 
 
+    def test_zypper_list_patches_failure_is_unknown_not_zero(self):
+        """#35: a failed list-patches is "unknown" and not attention-free."""
+        h = FakeHost(SUSE, ["zypper"], {
+            "zypper --non-interactive --xmlout --no-refresh list-updates": (0, fx("zypper_list_updates.xml")),
+            "zypper --non-interactive --xmlout --no-refresh list-patches": (7, "zypper: locked\n"),
+            "zypper --no-refresh locks": (0, fx("zypper_locks_none.txt")),
+            "zypper needs-rebooting": (1, ""),
+            "zypper ps": (4, "Please install package 'lsof' first.\n"),
+        })
+        rep = ps.collect(h)
+        self.assertTrue(rep["patches_unknown"])
+        self.assertIn("security patches could not be checked", " ".join(rep["warnings"]))
+        self.assertEqual(ps.exit_code(rep), 1)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "r.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(rep, fh)
+            table, code = ps.summarize([path])
+        self.assertEqual(table.splitlines()[1].split()[3], "?")
+        self.assertNotEqual(code, 0)
+
+    def test_summarize_json_that_is_not_an_object_is_bad_input(self):
+        """#37: a JSON list in --summarize is reported in the table, not a traceback."""
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "list.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump([1, 2, 3], fh)
+            table, code = ps.summarize([path])
+        self.assertEqual(code, 3)
+        self.assertIn("TypeError", table)
+
+
 if __name__ == "__main__":
     unittest.main()
