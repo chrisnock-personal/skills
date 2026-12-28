@@ -3,7 +3,7 @@
 
 Exit codes: 0 pass, 1 a step failed, 2 incomplete (something was not run), 3 error.
 """
-import argparse, collections, itertools, json, os, posixpath, re, shutil, subprocess, sys, tempfile, uuid
+import argparse, collections, itertools, json, os, posixpath, re, shutil, subprocess, sys, tempfile, time, uuid
 
 from workflow_yaml import YamlError, load_yaml
 
@@ -328,6 +328,106 @@ def _stream(cmd, logf, verbose):
     return proc.wait(), "".join(tail)
 
 
+# ---- step-log retention -------------------------------------------------
+# Default step logs live in one folder this tool owns, one "run-*" folder per run.
+# Each run folder holds a marker file (run.pid) so culling never touches anything else.
+RUN_MARKER = "run.pid"
+DEFAULT_LOG_DAYS = 30
+DEFAULT_LOG_MAX_MB = 200
+
+
+def log_root():
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "local-ci-logs")
+
+
+def new_run_logdir(root):
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    name = "run-%s-%s" % (time.strftime("%Y%m%d-%H%M%S"), uuid.uuid4().hex[:8])
+    path = os.path.join(root, name)
+    os.makedirs(path, mode=0o700)
+    with open(os.path.join(path, RUN_MARKER), "w") as f:
+        f.write(str(os.getpid()))
+    return path
+
+
+def _pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _tree_size(path):
+    total = 0
+    for dp, _dns, fns in os.walk(path, followlinks=False):
+        for f in fns:
+            try:
+                total += os.lstat(os.path.join(dp, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def cull_logs(root, days, max_bytes, current=None, now=None, err=sys.stderr):
+    """Remove old run log folders under root. days/max_bytes of 0 turn that limit off.
+    Keeps: the current run, any run whose process is still alive, and the newest finished run.
+    Removes folders older than `days` first, then the oldest while the total is over `max_bytes`.
+    Only run-* folders with a regular marker file are touched; symlinks are never followed."""
+    if (days <= 0 and max_bytes <= 0) or not os.path.isdir(root) or os.path.islink(root):
+        return []
+    now = time.time() if now is None else now
+    cur = os.path.abspath(current) if current else None
+    runs = []
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        marker = os.path.join(path, RUN_MARKER)
+        if not name.startswith("run-") or os.path.islink(path) or not os.path.isdir(path):
+            continue
+        if os.path.islink(marker) or not os.path.isfile(marker):
+            continue  # not made by this tool
+        try:
+            with open(marker) as f:
+                pid = int(f.read().strip())
+        except (OSError, ValueError):
+            pid = 0
+        runs.append({"path": path, "mtime": os.lstat(marker).st_mtime, "size": _tree_size(path),
+                     "protected": os.path.abspath(path) == cur or (pid > 0 and _pid_alive(pid))})
+    finished = [r for r in runs if not r["protected"]]
+    if finished:
+        finished.sort(key=lambda r: r["mtime"])
+        finished[-1]["protected"] = True  # keep the newest finished run
+    removed = []
+
+    def drop(r, why):
+        try:
+            shutil.rmtree(r["path"])
+        except OSError as e:
+            print("log cull: could not remove %s: %s" % (r["path"], e), file=err)
+            return False
+        print("log cull: removed %s (%d bytes, %s)" % (r["path"], r["size"], why), file=err)
+        runs.remove(r)
+        removed.append(r["path"])
+        return True
+
+    candidates = sorted((r for r in runs if not r["protected"]), key=lambda r: r["mtime"])
+    if days > 0:
+        for r in list(candidates):
+            if r["mtime"] < now - days * 86400 and drop(r, "older than %d days" % days):
+                candidates.remove(r)
+    if max_bytes > 0:
+        total = sum(r["size"] for r in runs)
+        for r in candidates:
+            if total <= max_bytes:
+                break
+            if drop(r, "over the %d MB size limit" % (max_bytes // (1024 * 1024))):
+                total -= r["size"]
+    return removed
+
+
 def run_job(p, a, engine, repo, logdir):
     tmp = None
     ws = repo
@@ -466,7 +566,11 @@ def _main(argv=None):
                     help="copy (default): a throwaway copy; ro/rw: mount your folder")
     ap.add_argument("--engine", help="default: podman, else docker")
     ap.add_argument("--summary", help="also write the Markdown summary here")
-    ap.add_argument("--logs", help="step log folder (default: new temp folder)")
+    ap.add_argument("--logs", help="step log folder (default: a new run folder under the tool's log folder)")
+    ap.add_argument("--log-days", type=int, default=DEFAULT_LOG_DAYS,
+                    help="delete run log folders older than this many days (0 = no age limit; default %d)" % DEFAULT_LOG_DAYS)
+    ap.add_argument("--log-max-mb", type=int, default=DEFAULT_LOG_MAX_MB,
+                    help="keep run log folders under this total size in MB (0 = no size limit; default %d)" % DEFAULT_LOG_MAX_MB)
     ap.add_argument("--non-root", action="store_true", help="run jobs without container: as user 1001, like GitHub")
     ap.add_argument("--event", default="pull_request", help="github.event_name for if: conditions")
     ap.add_argument("-v", "--verbose", action="store_true", help="show step output live")
@@ -507,8 +611,14 @@ def _main(argv=None):
         print("error: neither podman nor docker was found", file=sys.stderr)
         return 3
     ver = subprocess.run([engine, "--version"], capture_output=True, text=True).stdout.strip() or engine
-    logdir = a.logs or tempfile.mkdtemp(prefix="local-ci-logs-")
-    os.makedirs(logdir, exist_ok=True)
+    root = log_root()
+    if a.logs:
+        logdir = a.logs
+        os.makedirs(logdir, exist_ok=True)
+        cull_logs(root, a.log_days, a.log_max_mb * 1024 * 1024)
+    else:
+        logdir = new_run_logdir(root)
+        cull_logs(root, a.log_days, a.log_max_mb * 1024 * 1024, current=logdir)
     status, chain = {}, {}  # chain: this job or one of its needs (transitively) FAILED
     for p in plans:
         needs = [n for n in p["needs"] if n in status]
