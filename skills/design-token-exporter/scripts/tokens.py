@@ -107,7 +107,9 @@ def main(argv=None):
     t = tokens(found, names, a.min_uses)
     print(export(t, a.format))
     print("%d file(s); %d colours, %d fonts, %d spacing values." % (files, len(t["color"]), len(t["font"]), len(t["space"])), file=sys.stderr)
-    for x, y in near(t["color"].values()):
+    # over every colour found, not only the exported ones: two near colours used once each
+    # are the pair --min-uses would otherwise hide
+    for x, y in near(sorted(found["color"], key=lambda c: (-found["color"][c], c))):
         print("Nearly the same: %s (%d uses) and %s (%d uses)" % (x, found["color"][x], y, found["color"][y]), file=sys.stderr)
     return 0
 
