@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 import pathlib
 import tempfile
@@ -38,6 +40,15 @@ b { color: #fe0101; background: url(x.png) }""")
         self.assertIn("--color-brand: #ff0000;", tk.export(t, "css"))
         self.assertTrue(tk.export(t, "tailwind").startswith("@theme {"))
         self.assertEqual(json.loads(tk.export(t, "json"))["color"]["brand"]["$value"], "#ff0000")
+
+    def test_near_colours_used_once_each_are_reported_despite_min_uses(self):
+        css = pathlib.Path(tempfile.mkdtemp()) / "a.css"
+        css.write_text("a { color: #102030 } b { color: #112131 }")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(tk.main([str(css), "--min-uses", "2"]), 0)
+        self.assertNotIn("#102030", out.getvalue())
+        self.assertIn("Nearly the same: #102030 (1 uses) and #112131 (1 uses)", err.getvalue())
 
     def test_nothing_found(self):
         self.assertEqual(tk.main([tempfile.mkdtemp()]), 2)
