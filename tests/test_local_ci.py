@@ -399,6 +399,136 @@ class RunTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(local_ci.main(["run", "--repo", self.repo, "--engine", self.engine]), 3)
 
+class LogRetentionTests(unittest.TestCase):
+    DAY = 86400
+    MB = 1024 * 1024
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.root = os.path.join(self.tmp, "local-ci-logs")
+        os.makedirs(self.root)
+        self.now = 1_800_000_000.0
+        self.quiet = io.StringIO()
+
+    def make_run(self, name, age_days, size=0, pid=None):
+        """A run-* folder with a marker. pid None means a dead process (huge pid)."""
+        d = os.path.join(self.root, name)
+        os.makedirs(d)
+        marker = os.path.join(d, local_ci.RUN_MARKER)
+        with open(marker, "w") as f:
+            f.write(str(pid if pid is not None else 999999999))
+        if size:
+            with open(os.path.join(d, "step.log"), "wb") as f:
+                f.write(b"x" * size)
+        t = self.now - age_days * self.DAY
+        os.utime(marker, (t, t))
+        os.utime(d, (t, t))
+        return d
+
+    def cull(self, days=30, mb=200, current=None):
+        return local_ci.cull_logs(self.root, days, mb * self.MB if mb else 0,
+                                  current=current, now=self.now, err=self.quiet)
+
+    def exists(self, d):
+        return os.path.isdir(d)
+
+    def test_age_boundary(self):
+        inside = self.make_run("run-a", 29.9)
+        outside = self.make_run("run-b", 30.5)
+        newest = self.make_run("run-c", 1)  # newest finished run is always kept
+        self.cull(mb=0)
+        self.assertTrue(self.exists(inside))
+        self.assertFalse(self.exists(outside))
+        self.assertTrue(self.exists(newest))
+
+    def test_size_removes_oldest_first_until_under_cap(self):
+        oldest = self.make_run("run-1", 5, size=3 * self.MB)
+        middle = self.make_run("run-2", 4, size=3 * self.MB)
+        newest = self.make_run("run-3", 1, size=3 * self.MB)
+        self.cull(days=0, mb=7)   # total 9 MB > 7 MB: drop oldest only
+        self.assertFalse(self.exists(oldest))
+        self.assertTrue(self.exists(middle))
+        self.assertTrue(self.exists(newest))
+
+    def test_age_and_size_work_independently(self):
+        old = self.make_run("run-old", 40, size=1000)
+        recent_big = self.make_run("run-big", 2, size=5 * self.MB)
+        newest = self.make_run("run-new", 1, size=1000)
+        self.cull(days=30, mb=0)  # size limit off: only age applies
+        self.assertFalse(self.exists(old))
+        self.assertTrue(self.exists(recent_big))
+        self.assertTrue(self.exists(newest))
+
+    def test_current_live_and_newest_finished_survive_both_limits(self):
+        current = self.make_run("run-current", 90, size=10 * self.MB)
+        live = self.make_run("run-live", 90, size=10 * self.MB, pid=os.getpid())
+        newest_finished = self.make_run("run-finished", 90, size=10 * self.MB)
+        self.cull(days=30, mb=1, current=current)
+        self.assertTrue(self.exists(current))
+        self.assertTrue(self.exists(live))
+        self.assertTrue(self.exists(newest_finished))
+
+    def test_unrelated_and_unmarked_folders_untouched(self):
+        plain = os.path.join(self.root, "run-no-marker")
+        os.makedirs(plain)
+        os.utime(plain, (self.now - 400 * self.DAY,) * 2)
+        other = os.path.join(self.root, "notes")
+        os.makedirs(other)
+        os.utime(other, (self.now - 400 * self.DAY,) * 2)
+        self.make_run("run-keep", 1)
+        self.cull()
+        self.assertTrue(self.exists(plain))
+        self.assertTrue(self.exists(other))
+
+    def test_symlink_is_not_followed_or_removed(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        with open(os.path.join(outside, "keep.txt"), "w") as f:
+            f.write("x")
+        t = self.now - 400 * self.DAY
+        os.utime(outside, (t, t))
+        os.symlink(outside, os.path.join(self.root, "run-link"))
+        self.make_run("run-old", 60)
+        self.make_run("run-newest", 1)
+        self.cull()
+        self.assertTrue(os.path.isfile(os.path.join(outside, "keep.txt")))
+
+    def test_symlinked_marker_is_not_trusted(self):
+        target = os.path.join(self.tmp, "target.pid")
+        with open(target, "w") as f:
+            f.write("1")
+        d = os.path.join(self.root, "run-fake")
+        os.makedirs(d)
+        os.symlink(target, os.path.join(d, local_ci.RUN_MARKER))
+        self.make_run("run-newest", 1)
+        self.cull(days=1)
+        self.assertTrue(self.exists(d))
+
+    def test_zero_turns_limits_off(self):
+        old = self.make_run("run-old", 400, size=50 * self.MB)
+        self.make_run("run-new", 1, size=50 * self.MB)
+        self.cull(days=0, mb=0)
+        self.assertTrue(self.exists(old))
+
+    def test_logs_option_is_never_culled(self):
+        given = os.path.join(self.tmp, "given-logs")
+        os.makedirs(given)
+        t = self.now - 400 * self.DAY
+        os.utime(given, (t, t))
+        with open(os.path.join(given, "step.log"), "w") as f:
+            f.write("x")
+        os.utime(os.path.join(given, "step.log"), (t, t))
+        self.make_run("run-new", 1)
+        # the --logs folder is outside the owned root, so a cull of the root cannot reach it
+        self.cull()
+        self.assertTrue(os.path.isfile(os.path.join(given, "step.log")))
+
+    def test_new_run_logdir_is_owned_and_marked(self):
+        d = local_ci.new_run_logdir(self.root)
+        self.assertTrue(os.path.isfile(os.path.join(d, local_ci.RUN_MARKER)))
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+        self.assertEqual(os.path.dirname(d), self.root)
+
 
 if __name__ == "__main__":
     unittest.main()

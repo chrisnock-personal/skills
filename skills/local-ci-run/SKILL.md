@@ -42,6 +42,7 @@ Run the jobs from `.github/workflows/*.yml` on this machine, in the same contain
    ```
 
    Each job gets a fresh container and a throwaway copy of the repo (your files are never changed; uncommitted changes are included and the summary says so). Steps run in order with GitHub's `bash -e` / `sh -e` behaviour. `-v` shows step output live; logs are saved either way.
+   Step logs go to one folder the tool owns: `$XDG_CACHE_HOME/local-ci-logs` (default `~/.cache/local-ci-logs`), one `run-*` folder per run. At the start of each run, folders older than 30 days are deleted, and then the oldest are deleted while the total is over 200 MB. The current run, any run still in progress and the newest finished run are never deleted. Change the limits with `--log-days N` and `--log-max-mb N` (0 turns a limit off). A folder given with `--logs` is never touched.
 
    Useful options:
 
